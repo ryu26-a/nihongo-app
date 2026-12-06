@@ -1,9 +1,26 @@
 # Versioni
 
+## 0.2 (06/12/2026)
+
+- **Quaderno dei progressi**: 18 tappe pratiche (dalla lettura dei kana a casa, famiglia e salute). Misaki registra
+  l'esito di ogni risposta; l'app decide se si va avanti (4 giuste sulle ultime 5, in 2 lezioni diverse) o ci si ferma
+  ad approfondire. Errori ricorrenti, parole e diario vengono rimandati a Misaki a ogni turno.
+- Schermata **Il percorso** (dalla scheda Sensei): decisione di oggi, tappe, errori che ripeti; "La so già: mettimi alla
+  prova" (5 giuste di fila superano la tappa).
+- Misaki conosce data e ora (saluto giusto: おはようございます / こんにちは / こんばんは).
+- Nelle risposte di Misaki le righe di istruzioni in italiano sono più piccole del giapponese.
+- **Libreria**: si caricano episodi .mkv / .mp4 dal telefono. Dagli .mkv l'app legge da sola le tracce di sottotitoli
+  di testo (SRT, ASS, WebVTT, anche compresse), sceglie quella giapponese guardando il contenuto e una traduzione
+  (italiano, poi inglese). Sottotitoli e traduzione si possono anche scegliere da file .srt / .ass / .vtt.
+- **Player**: audio giapponese, frase grande con furigana (dizionario sul telefono), frase precedente / ripeti /
+  successiva, velocità 1 – 0,85 – 0,75 – 0,6, pausa a fine frase, prossime battute toccabili, posizione ricordata.
+- **Parola toccata**: lettura, forma base, tipo di parola, significato in questa scena (Claude Haiku, poi salvato),
+  "Salva la frase e la parola", "Chiedi a Misaki di questa frase".
+- **Ripasso**: elenco delle frasi salvate con "Riascolta" che riapre l'episodio in quel punto.
+
 ## 0.1 (06/12/2026)
 
 - Prima versione: quattro schede (Libreria, Ripasso, Sensei, Impostazioni) con il tema delle bozze.
 - Conversazione scritta con Misaki-sensei tramite Claude: correzioni evidenziate, traduzioni nascondibili,
   conversazione salvata sul telefono, "Nuova conversazione".
 - Impostazioni: chiave API cifrata con il Keystore, prova del collegamento, scelta Sonnet / Haiku.
-- Libreria e Ripasso: schermate provvisorie che spiegano cosa arrivera'.

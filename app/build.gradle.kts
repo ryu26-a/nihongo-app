@@ -16,7 +16,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = buildNumber
-        versionName = "0.1.$buildNumber"
+        versionName = "0.2.$buildNumber"
     }
 
     signingConfigs {
@@ -56,6 +56,8 @@ android {
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // i due jar di Kuromoji portano gli stessi file di testo (CONTRIBUTORS.md, LICENSE.md...)
+        resources.excludes += "/META-INF/*.md"
     }
 }
 

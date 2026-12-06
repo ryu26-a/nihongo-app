@@ -32,6 +32,7 @@ import app.nihongo.ui.screens.PlayerScreen
 import app.nihongo.ui.screens.RipassoScreen
 import app.nihongo.ui.screens.SenseiScreen
 import app.nihongo.ui.screens.SenseiViewModel
+import app.nihongo.ui.screens.VoceScreen
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Libreria("Libreria", Icons.Outlined.VideoLibrary),
@@ -40,7 +41,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Impostazioni("Impostazioni", Icons.Outlined.Settings),
 }
 
-/** Schermate a tutto schermo sopra le schede: "percorso" oppure "player|<id>|<ms>". */
+/** Schermate a tutto schermo sopra le schede: "percorso", "voce" oppure "player|<id>|<ms>". */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun App() {
@@ -61,6 +62,10 @@ fun App() {
                     sensei.startVerifica()
                 },
             )
+            return
+        }
+        s == "voce" -> {
+            VoceScreen(onBack = { sopra = null })
             return
         }
         s != null && s.startsWith("player|") -> {
@@ -114,7 +119,7 @@ fun App() {
                     onOpenSettings = { tab = Tab.Impostazioni },
                     onOpenPercorso = { sopra = "percorso" },
                 )
-                Tab.Impostazioni -> ImpostazioniScreen()
+                Tab.Impostazioni -> ImpostazioniScreen(onControlloVoce = { sopra = "voce" })
             }
         }
     }

@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun ImpostazioniScreen() {
+fun ImpostazioniScreen(onControlloVoce: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var tail by remember { mutableStateOf(SecureStore.maskedTail(ctx)) }
@@ -179,6 +179,17 @@ fun ImpostazioniScreen() {
                         colors = SwitchDefaults.colors(checkedTrackColor = Pal.Accent, checkedThumbColor = Pal.Bg),
                     )
                 }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            SectionLabel("Voce")
+            Card {
+                Text("Controllo voce", color = Pal.Text, fontSize = 15.sp)
+                Text(
+                    "Verifica se il telefono sa capire il giapponese parlato e se ha una voce giapponese per Misaki.",
+                    color = Pal.Muted, fontSize = 12.sp,
+                )
+                OutlinedButton(onClick = onControlloVoce) { Text("Avvia il controllo", color = Pal.Text) }
             }
 
             Spacer(Modifier.height(6.dp))

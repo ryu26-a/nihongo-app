@@ -3,6 +3,18 @@
 
     <!-- Solo per parlare con Claude (api.anthropic.com). Episodi, quaderno e chiave restano sul telefono. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Per la parte parlata: la prova d'ascolto e, in futuro, l'interrogazione a voce. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Android 11+: per vedere i servizi di riconoscimento vocale e i motori di voce installati. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="false"

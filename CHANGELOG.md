@@ -1,5 +1,12 @@
 # Versioni
 
+## 0.2 (aggiornamento del 06/12/2026 sera)
+
+- **Controllo voce** (Impostazioni › Voce): verifica sul telefono se c'e' un riconoscimento vocale e se capisce il
+  giapponese (prova d'ascolto dal vivo), quali motori di voce ci sono e se hanno una voce giapponese (prova di
+  lettura), e se RAM e spazio bastano per Whisper. "Copia il rapporto" per incollarlo nella chat con Claude.
+- Permesso del microfono (chiesto solo quando serve).
+
 ## 0.2 (06/12/2026)
 
 - **Quaderno dei progressi**: 18 tappe pratiche (dalla lettura dei kana a casa, famiglia e salute). Misaki registra

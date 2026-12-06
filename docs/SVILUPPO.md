@@ -69,6 +69,17 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
 - A ogni turno Misaki riceve il riassunto del quaderno (tappa, stato, decisione, tappe fatte, errori ricorrenti,
   parole dagli episodi e dalle lezioni, diario): e' la sua memoria oltre gli ultimi 40 messaggi.
 
+## Controllo voce (06/12/2026)
+
+- `media/VoceCheck.kt` + `ui/screens/VoceScreen.kt` (Impostazioni › Voce): servizi `RecognitionService` installati,
+  `isRecognitionAvailable`, riconoscimento offline (API 31+), lingue dichiarate (`checkRecognitionSupport`, API 33+),
+  prova d'ascolto in ja-JP; motori TTS con lingua giapponese e voci (qualita', offline/online, da scaricare) e prova
+  di lettura; RAM, spazio libero, ABI per decidere su Whisper. Il rapporto si copia e si incolla in chat.
+- Manifest: `RECORD_AUDIO` e `<queries>` per `android.speech.RecognitionService` e `android.intent.action.TTS_SERVICE`
+  (senza, da Android 11 i servizi installati risultano invisibili).
+- Scopo: scegliere la strada della voce sui fatti del Pixel con GrapheneOS (dove di solito manca il riconoscimento
+  di Google) prima di aggiungere un modello Whisper da centinaia di MB.
+
 ## Prossimi passi
 
 1. **Voce**: riconoscimento vocale del giapponese sul telefono (da verificare cosa regge GrapheneOS senza servizi

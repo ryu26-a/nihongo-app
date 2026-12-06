@@ -3,6 +3,7 @@ package app.nihongo.ui.screens
 import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,8 +55,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.nihongo.ai.Claude
 import app.nihongo.ai.Misaki
+import app.nihongo.core.Curriculum
+import app.nihongo.core.JapaneseText
 import app.nihongo.data.ChatMsg
 import app.nihongo.data.ChatStore
+import app.nihongo.data.Quaderno
 import app.nihongo.data.SecureStore
 import app.nihongo.data.Settings
 import app.nihongo.ui.MisakiAvatar
@@ -64,7 +68,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Quanti messaggi recenti mandare a Claude a ogni turno (il quaderno dei progressi arrivera' dopo). */
+/** Quanti messaggi recenti mandare a Claude a ogni turno (il resto lo ricorda il quaderno). */
 private const val HISTORY_LIMIT = 40
 
 class SenseiViewModel(app: Application) : AndroidViewModel(app) {
@@ -75,8 +79,14 @@ class SenseiViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var needsKey by mutableStateOf(false)
         private set
+    /** Messaggio verde quando una tappa viene superata. */
+    var annuncio by mutableStateOf<String?>(null)
 
     private val ctx get() = getApplication<Application>()
+
+    init {
+        Quaderno.carica(app)
+    }
 
     fun send(text: String, hidden: Boolean = false) {
         val t = text.trim()
@@ -88,6 +98,12 @@ class SenseiViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startLesson() = send(Misaki.START_LESSON, hidden = true)
 
+    fun startVerifica() {
+        if (busy) return
+        Quaderno.avviaVerifica(ctx)
+        send(Misaki.START_VERIFICA, hidden = true)
+    }
+
     /** Riprova dopo un errore: l'ultimo messaggio di Giuseppe e' gia' salvato. */
     fun retry() {
         if (!busy && msgs.lastOrNull()?.role == "user") ask()
@@ -98,6 +114,7 @@ class SenseiViewModel(app: Application) : AndroidViewModel(app) {
         msgs.clear()
         ChatStore.clear(ctx)
         error = null
+        annuncio = null
     }
 
     private fun ask() {
@@ -111,14 +128,19 @@ class SenseiViewModel(app: Application) : AndroidViewModel(app) {
         error = null
         busy = true
         val model = Settings.senseiModel(ctx)
+        val annunciava = Quaderno.appenaSuperata != null
+        val system = Misaki.systemPrompt(Quaderno.contestoPerMisaki(ctx))
         val history = Claude.normalize(msgs.takeLast(HISTORY_LIMIT).map { Claude.Msg(it.role, it.text) })
         viewModelScope.launch {
+            var superata: String? = null
             try {
                 val reply = withContext(Dispatchers.IO) {
-                    Claude.send(key, model, Misaki.systemPrompt(), history)
+                    Claude.send(key, model, system, history, maxTokens = 1500)
                 }
                 msgs.add(ChatMsg("assistant", reply.ifBlank { "…" }))
                 ChatStore.save(ctx, msgs)
+                if (annunciava) Quaderno.annuncioFatto(ctx)
+                Quaderno.leggiRegistro(reply)?.let { reg -> superata = Quaderno.applica(ctx, reg) }
             } catch (e: Claude.ApiError) {
                 error = e.message
             } catch (e: Exception) {
@@ -126,12 +148,16 @@ class SenseiViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 busy = false
             }
+            superata?.let { id ->
+                annuncio = "Tappa superata: ${Curriculum.byId(id)?.titolo ?: id}"
+                send(Misaki.TAPPA_SUPERATA, hidden = true)
+            }
         }
     }
 }
 
 @Composable
-fun SenseiScreen(onOpenSettings: () -> Unit) {
+fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
     val vm: SenseiViewModel = viewModel()
     val ctx = LocalContext.current
     val showTranslation = remember { Settings.showTranslation(ctx) }
@@ -139,6 +165,10 @@ fun SenseiScreen(onOpenSettings: () -> Unit) {
     var confirmNew by remember { mutableStateOf(false) }
     val visible = vm.msgs.filter { !it.hidden }
     val listState = rememberLazyListState()
+    @Suppress("UNUSED_VARIABLE") val v = Quaderno.versione // ridisegna l'intestazione quando cambia il quaderno
+    val tappa = Quaderno.tappaAttuale()
+    val numero = Curriculum.indexOf(tappa.id) + 1
+    val inVerifica = Quaderno.tappe[tappa.id]?.verifica == true
 
     LaunchedEffect(visible.size, vm.busy) {
         val last = visible.size + (if (vm.busy) 1 else 0) - 1
@@ -154,15 +184,41 @@ fun SenseiScreen(onOpenSettings: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MisakiAvatar(48.dp)
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp)
+                    .clickable { onOpenPercorso() }
+            ) {
                 Text("Misaki-sensei", color = Pal.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text("Conversazione scritta · la voce arriva piu' avanti", color = Pal.Muted, fontSize = 12.sp)
+                Text(
+                    (if (inVerifica) "Verifica · " else "Tappa $numero di ${Curriculum.TAPPE.size} · ") + tappa.titolo,
+                    color = if (inVerifica) Pal.Yellow else Pal.Muted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                )
             }
+            TextButton(onClick = onOpenPercorso) { Text("Percorso", color = Pal.Text, fontSize = 13.sp) }
             IconButton(onClick = { confirmNew = true }, enabled = vm.msgs.isNotEmpty() && !vm.busy) {
                 Icon(Icons.Outlined.Refresh, contentDescription = "Nuova conversazione", tint = Pal.Muted)
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Pal.Surface2))
+
+        vm.annuncio?.let { a ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .background(Pal.GreenSoft, RoundedCornerShape(12.dp))
+                    .clickable { vm.annuncio = null }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("✓ $a", color = Pal.Green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("ok", color = Pal.Muted, fontSize = 12.sp)
+            }
+        }
 
         // Messaggi
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -267,7 +323,7 @@ fun SenseiScreen(onOpenSettings: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmNew = false },
             title = { Text("Nuova conversazione?") },
-            text = { Text("La conversazione attuale viene cancellata da questo telefono.") },
+            text = { Text("La conversazione attuale viene cancellata da questo telefono. Il quaderno dei progressi resta.") },
             confirmButton = {
                 TextButton(onClick = {
                     vm.newConversation()
@@ -280,7 +336,18 @@ fun SenseiScreen(onOpenSettings: () -> Unit) {
     }
 }
 
-/** Le righe di Misaki: normali (giapponese), "→ " traduzione, "✎ " correzione. */
+/** Piu' lettere latine che caratteri giapponesi: e' una riga di istruzioni in italiano. */
+private fun rigaItaliana(line: String): Boolean {
+    var latin = 0
+    var jp = 0
+    for (c in line) {
+        if (c in 'a'..'z' || c in 'A'..'Z' || c in "àèéìòù") latin++
+        else if (JapaneseText.isKana(c) || JapaneseText.isKanji(c)) jp++
+    }
+    return latin > jp
+}
+
+/** Le righe di Misaki: giapponese grande, "→" traduzione, "✎" correzione, istruzioni in italiano piu' piccole. */
 @Composable
 private fun MisakiBubble(text: String, showTranslation: Boolean) {
     Row(Modifier.fillMaxWidth()) {
@@ -292,30 +359,34 @@ private fun MisakiBubble(text: String, showTranslation: Boolean) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             SelectionContainer {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    text.lines().map { it.trimEnd() }.filter { it.isNotBlank() }.forEach { line ->
-                        when {
-                            line.startsWith(Misaki.TRANSLATION_PREFIX.trim()) -> if (showTranslation) {
-                                Text(
-                                    line.removePrefix(Misaki.TRANSLATION_PREFIX.trim()).trim(),
-                                    color = Pal.Muted,
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    text.lines()
+                        .map { it.trimEnd() }
+                        .filter { it.isNotBlank() && !it.trimStart().startsWith(Misaki.REGISTRO_PREFIX) }
+                        .forEach { line ->
+                            when {
+                                line.startsWith(Misaki.TRANSLATION_PREFIX) -> if (showTranslation) {
+                                    Text(
+                                        line.removePrefix(Misaki.TRANSLATION_PREFIX).trim(),
+                                        color = Pal.Muted,
+                                        fontSize = 13.sp,
+                                        lineHeight = 18.sp,
+                                    )
+                                }
+                                line.startsWith(Misaki.NOTE_PREFIX) -> Text(
+                                    line.removePrefix(Misaki.NOTE_PREFIX).trim(),
+                                    color = Pal.Yellow,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Pal.YellowSoft, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
                                 )
+                                rigaItaliana(line) -> Text(line, color = Pal.TextSoft, fontSize = 15.sp, lineHeight = 21.sp)
+                                else -> Text(line, color = Pal.Text, fontSize = 19.sp, lineHeight = 28.sp)
                             }
-                            line.startsWith(Misaki.NOTE_PREFIX.trim()) -> Text(
-                                line.removePrefix(Misaki.NOTE_PREFIX.trim()).trim(),
-                                color = Pal.Yellow,
-                                fontSize = 14.sp,
-                                lineHeight = 20.sp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(Pal.YellowSoft, RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                            )
-                            else -> Text(line, color = Pal.Text, fontSize = 18.sp, lineHeight = 26.sp)
                         }
-                    }
                 }
             }
         }

@@ -26,6 +26,13 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Test del motore (sottotitoli, Matroska, furigana, progressi)
+        run: |
+          mkdir -p build/coretest
+          javac --release 8 -Xlint:-options -encoding UTF-8 -d build/coretest \
+            app/src/main/java/app/nihongo/core/*.java tools/coretest/CoreTest.java
+          java -cp build/coretest CoreTest tools/coretest/data
+
       # La chiave di firma nasce qui, la prima volta, protetta dalla password
       # che Giuseppe ha messo nel secret SIGNING_PASSWORD (nessuno la conosce
       # oltre a lui). Il file cifrato viene salvato nel repo privato e riusato

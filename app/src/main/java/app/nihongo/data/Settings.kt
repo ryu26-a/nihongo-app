@@ -20,4 +20,17 @@ object Settings {
     fun setShowTranslation(ctx: Context, value: Boolean) {
         prefs(ctx).edit().putBoolean("show_translation", value).apply()
     }
+
+    // --- Player ---
+    fun playerFurigana(ctx: Context) = prefs(ctx).getBoolean("player_furigana", true)
+    fun setPlayerFurigana(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("player_furigana", v).apply()
+
+    fun playerTraduzione(ctx: Context) = prefs(ctx).getBoolean("player_traduzione", true)
+    fun setPlayerTraduzione(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("player_traduzione", v).apply()
+
+    fun playerPausaFrase(ctx: Context) = prefs(ctx).getBoolean("player_pausa_frase", false)
+    fun setPlayerPausaFrase(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("player_pausa_frase", v).apply()
+
+    fun playerVelocita(ctx: Context) = prefs(ctx).getFloat("player_velocita", 1f)
+    fun setPlayerVelocita(ctx: Context, v: Float) = prefs(ctx).edit().putFloat("player_velocita", v).apply()
 }

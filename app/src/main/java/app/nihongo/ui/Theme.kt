@@ -13,6 +13,7 @@ object Pal {
     val Surface2 = Color(0xFF262933)
     val Line = Color(0xFF3A3D48)
     val Text = Color(0xFFF2EFE8)
+    val TextSoft = Color(0xFFD6D2CA)
     val Muted = Color(0xFFA3A7B3)
     val Faint = Color(0xFF6B6F7A)
     val Accent = Color(0xFFE8573E)
@@ -21,6 +22,7 @@ object Pal {
     val Yellow = Color(0xFFF2C14E)
     val YellowSoft = Color(0xFF33291A)
     val Green = Color(0xFF7FC8A9)
+    val GreenSoft = Color(0xFF1E2E28)
     val Red = Color(0xFFFFB4A6)
 }
 

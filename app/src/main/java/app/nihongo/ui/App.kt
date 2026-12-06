@@ -1,5 +1,6 @@
 package app.nihongo.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -23,10 +24,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.nihongo.ui.screens.ImpostazioniScreen
 import app.nihongo.ui.screens.LibreriaScreen
+import app.nihongo.ui.screens.PercorsoScreen
+import app.nihongo.ui.screens.PlayerScreen
 import app.nihongo.ui.screens.RipassoScreen
 import app.nihongo.ui.screens.SenseiScreen
+import app.nihongo.ui.screens.SenseiViewModel
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Libreria("Libreria", Icons.Outlined.VideoLibrary),
@@ -35,10 +40,45 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Impostazioni("Impostazioni", Icons.Outlined.Settings),
 }
 
+/** Schermate a tutto schermo sopra le schede: "percorso" oppure "player|<id>|<ms>". */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun App() {
     var tab by rememberSaveable { mutableStateOf(Tab.Sensei) }
+    var sopra by rememberSaveable { mutableStateOf<String?>(null) }
+    val sensei: SenseiViewModel = viewModel()
+
+    BackHandler(enabled = sopra != null) { sopra = null }
+
+    val s = sopra
+    when {
+        s == "percorso" -> {
+            PercorsoScreen(
+                onBack = { sopra = null },
+                onVerifica = {
+                    sopra = null
+                    tab = Tab.Sensei
+                    sensei.startVerifica()
+                },
+            )
+            return
+        }
+        s != null && s.startsWith("player|") -> {
+            val parti = s.split("|")
+            PlayerScreen(
+                episodioId = parti.getOrElse(1) { "" },
+                inizioMs = parti.getOrNull(2)?.toLongOrNull() ?: -1L,
+                onBack = { sopra = null },
+                onChiediMisaki = { testo ->
+                    sopra = null
+                    tab = Tab.Sensei
+                    sensei.send(testo)
+                },
+            )
+            return
+        }
+    }
+
     Scaffold(
         containerColor = Pal.Bg,
         bottomBar = {
@@ -68,9 +108,12 @@ fun App() {
                 .consumeWindowInsets(pad)
         ) {
             when (tab) {
-                Tab.Libreria -> LibreriaScreen()
-                Tab.Ripasso -> RipassoScreen()
-                Tab.Sensei -> SenseiScreen(onOpenSettings = { tab = Tab.Impostazioni })
+                Tab.Libreria -> LibreriaScreen(onPlay = { id -> sopra = "player|$id|-1" })
+                Tab.Ripasso -> RipassoScreen(onAscolta = { id, ms -> sopra = "player|$id|$ms" })
+                Tab.Sensei -> SenseiScreen(
+                    onOpenSettings = { tab = Tab.Impostazioni },
+                    onOpenPercorso = { sopra = "percorso" },
+                )
                 Tab.Impostazioni -> ImpostazioniScreen()
             }
         }

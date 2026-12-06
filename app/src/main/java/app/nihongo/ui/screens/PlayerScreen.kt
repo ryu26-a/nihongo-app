@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -134,7 +136,13 @@ private val VELOCITA = listOf(1f, 0.85f, 0.75f, 0.6f)
 @SuppressLint("UnusedBoxWithConstraintsScope")
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun PlayerScreen(episodioId: String, inizioMs: Long, onBack: () -> Unit, onChiediMisaki: (String) -> Unit) {
+fun PlayerScreen(
+    episodioId: String,
+    inizioMs: Long,
+    onBack: () -> Unit,
+    onChiediMisaki: (String) -> Unit,
+    onApriKanji: (String) -> Unit,
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val ep = remember(episodioId) { Libreria.trova(ctx, episodioId) }
@@ -456,7 +464,12 @@ fun PlayerScreen(episodioId: String, inizioMs: Long, onBack: () -> Unit, onChied
         }
         ModalBottomSheet(onDismissRequest = { parolaScelta = null }, sheetState = sheet, containerColor = Pal.Surface) {
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 22.dp).navigationBarsPadding().padding(bottom = 16.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 22.dp)
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -501,6 +514,10 @@ fun PlayerScreen(episodioId: String, inizioMs: Long, onBack: () -> Unit, onChied
                     }
                 }
                 if (traduzione != null) Text("Sottotitolo: «$traduzione»", color = Pal.Muted, fontSize = 13.sp)
+                KanjiDellaParola(p.superficie, frase) { k ->
+                    parolaScelta = null
+                    onApriKanji(k)
+                }
                 Button(
                     onClick = { salvaFrase(p); parolaScelta = null },
                     modifier = Modifier.fillMaxWidth(),

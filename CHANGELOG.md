@@ -1,5 +1,21 @@
 # Versioni
 
+## 0.2 (06/12/2026 · sezione Kanji)
+
+- Nuova scheda **Kanji** (漢) in basso, come nelle bozze: ripasso di oggi, quanti dei 120 kanji pratici hai
+  imparato, gli 8 gruppi (cartelli e porte, stazione e treni, numeri e soldi, tempo, cibo, famiglia, città,
+  aggettivi e direzioni) con i colori imparato / in ripasso / nuovo, e **Dai tuoi episodi**: i kanji più frequenti
+  nei sottotitoli che hai caricato.
+- **Scheda di un kanji**: significato, letture (anche in romaji), dove lo incontri, trucco in italiano per
+  ricordarlo con i pezzi, parole utili da toccare per ascoltarle con la voce di Misaki, la battuta dell'episodio
+  dove l'hai visto con «Riascolta». «Lo so già» o «Aggiungi al ripasso». Le schede dei kanji degli episodi che non
+  sono tra i pratici le prepara Claude la prima volta, poi restano sul telefono.
+- **Ripasso dilazionato**: 5 kanji nuovi al giorno (con «Altri 5 nuovi» se hai voglia); ogni risposta giusta
+  allontana il ripasso (1, 3, 7, 14, 30, 60 giorni), una sbagliata lo riporta dopo 10 minuti e te lo richiede a fine
+  ripasso. Domande che si alternano: il cartello vero (出口 = uscita), cosa vuol dire, come si legge, quale kanji è.
+- Nel **player**, toccando una parola compaiono i suoi kanji con lo stato: da lì li apri o li aggiungi al ripasso.
+- Le pagine a tutto schermo ora si impilano: dal player apri la scheda di un kanji e con indietro torni al player.
+
 ## 0.2 (06/12/2026 · interrogazione a voce)
 
 - **Rispondi a voce a Misaki**: nella scheda Sensei il tasto 🎤 accanto al campo di scrittura passa alla modalità

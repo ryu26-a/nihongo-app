@@ -1,7 +1,13 @@
 import app.nihongo.core.Cue;
 import app.nihongo.core.JapaneseText;
+import app.nihongo.core.KanjiCard;
+import app.nihongo.core.KanjiCount;
+import app.nihongo.core.KanjiData;
+import app.nihongo.core.KanjiQuiz;
+import app.nihongo.core.KanjiSrs;
 import app.nihongo.core.MkvReader;
 import app.nihongo.core.Progress;
+import app.nihongo.core.Romaji;
 import app.nihongo.core.SubtitleParser;
 import app.nihongo.core.SubtitlePick;
 import app.nihongo.core.TextDecoder;
@@ -11,7 +17,15 @@ import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.file.Files;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
 import java.util.List;
 import java.util.zip.Deflater;
 
@@ -187,6 +201,8 @@ public class CoreTest {
         st = Progress.evaluate(three, false);
         check(!st.passed, "Progressi: la finestra scorre (solo le ultime 5)");
 
+        kanji(new File("app/src/main/assets/kanji"));
+
         // --- Velocita' su un file grande (facoltativo) ---
         if (args.length > 1) {
             File big = new File(args[1]);
@@ -202,6 +218,141 @@ public class CoreTest {
 
         System.out.println("Test superati: " + passes + ", falliti: " + fails);
         if (fails > 0) System.exit(1);
+    }
+
+    // ---------- kanji: dati, ripasso dilazionato, domande, frequenze, romaji ----------
+
+    static void kanji(File dir) throws IOException {
+        String pratici = new String(Files.readAllBytes(new File(dir, "pratici.tsv").toPath()), "UTF-8");
+        String cartelli = new String(Files.readAllBytes(new File(dir, "cartelli.tsv").toPath()), "UTF-8");
+        KanjiData d = KanjiData.parse(pratici, cartelli);
+        eq(d.gruppi.size(), 8, "Kanji: 8 gruppi");
+        eq(d.inOrdine().size(), 120, "Kanji: 120 pratici");
+        eq(d.gruppi.get(0).id, "cartelli", "Kanji: si parte dai cartelli");
+        eq(d.inOrdine().get(0).kanji, "入", "Kanji: il primo e' 入");
+        Set<String> visti = new HashSet<String>();
+        for (KanjiCard c : d.inOrdine()) {
+            check(visti.add(c.kanji), "Kanji: nessun doppione (" + c.kanji + ")");
+            check(!c.significato.isEmpty() && !c.trucco.isEmpty(), "Kanji: significato e trucco (" + c.kanji + ")");
+            check(!(c.on.isEmpty() && c.kun.isEmpty()), "Kanji: almeno una lettura (" + c.kanji + ")");
+            check(c.parole.size() >= 2, "Kanji: almeno due parole (" + c.kanji + ")");
+            for (KanjiCard.Parola w : c.parole) {
+                check(w.jp.contains(c.kanji), "Kanji: la parola contiene il kanji (" + w.jp + ")");
+                check(!w.lettura.isEmpty() && !JapaneseText.hasKanji(w.lettura), "Kanji: lettura in kana (" + w.jp + ")");
+            }
+        }
+        KanjiCard eki = d.scheda("駅");
+        eq(eki.significato, "stazione", "Kanji: 駅 = stazione");
+        eq(eki.onDaVedere(), "エキ", "Kanji: 駅 si legge エキ");
+        check(eki.kun.isEmpty(), "Kanji: 駅 non ha letture kun");
+        eq(eki.parole.get(1).jp, "駅前", "Kanji: seconda parola di 駅");
+        eq(eki.parti, "馬 cavallo · 尺 misura, tratto", "Kanji: pezzi di 駅");
+        eq(eki.gruppo, "stazione", "Kanji: gruppo di 駅");
+        eq(d.scheda("食").letturaBreve(), "ショク / た(べる)", "Kanji: lettura breve di 食");
+        eq(KanjiCard.kunDaVedere("あたら.しい"), "あたら(しい)", "Kanji: okurigana tra parentesi");
+        eq(d.cartelli.size(), 51, "Cartelli: 51");
+        eq(d.cartello("出口").contrario, "入口", "Cartelli: il contrario di 出口");
+        eq(d.cartello("出口").dove, "in una stazione", "Cartelli: dove sta 出口");
+        check(d.cartelliCon("口").size() >= 6, "Cartelli: quelli con 口");
+        check(d.cartelliCon("父").isEmpty(), "Cartelli: nessuno con 父");
+
+        // romaji
+        eq(Romaji.daKana("エキ"), "eki", "Romaji: エキ");
+        eq(Romaji.daKana("がっこう"), "gakkou", "Romaji: raddoppio");
+        eq(Romaji.daKana("きゃく"), "kyaku", "Romaji: kya");
+        eq(Romaji.daKana("まっちゃ"), "matcha", "Romaji: tch");
+        eq(Romaji.daKana("ラーメン"), "raamen", "Romaji: vocale lunga");
+        eq(Romaji.daKana("た.べる"), "taberu", "Romaji: punto delle letture kun");
+        eq(Romaji.daKana("ジュゼッペ"), "juzeppe", "Romaji: ジュゼッペ");
+        eq(Romaji.daKana("ちゅうしゃじょう"), "chuushajou", "Romaji: chu sha jo");
+
+        // ripasso dilazionato (orari di Roma)
+        ZoneId roma = ZoneId.of("Europe/Rome");
+        long sera = ZonedDateTime.of(2026, 12, 6, 22, 0, 0, 0, roma).toInstant().toEpochMilli();
+        long domani4 = ZonedDateTime.of(2026, 12, 7, 4, 0, 0, 0, roma).toInstant().toEpochMilli();
+        KanjiSrs.Stato s0 = KanjiSrs.nuovo(sera);
+        check(KanjiSrs.daRipassare(s0, sera), "Ripasso: appena presentato si fa subito");
+        eq(KanjiSrs.etichetta(null), "nuovo", "Ripasso: mai visto = nuovo");
+        eq(KanjiSrs.etichetta(s0), "ripasso", "Ripasso: presentato = in ripasso");
+        KanjiSrs.Stato s1 = KanjiSrs.risposta(s0, true, sera, roma);
+        eq(s1.livello, 1, "Ripasso: giusta -> livello 1");
+        eq(s1.prossimo, domani4, "Ripasso: domani dalle 4");
+        eq(KanjiSrs.giorniAlRipasso(s1, sera, roma), 1, "Ripasso: fra 1 giorno");
+        long notte = ZonedDateTime.of(2026, 12, 7, 2, 0, 0, 0, roma).toInstant().toEpochMilli();
+        eq(KanjiSrs.risposta(s0, true, notte, roma).prossimo, domani4, "Ripasso: alle 2 di notte e' ancora ieri");
+        KanjiSrs.Stato s2 = KanjiSrs.risposta(s1, true, domani4, roma);
+        eq(s2.livello, 2, "Ripasso: livello 2");
+        eq(s2.prossimo, ZonedDateTime.of(2026, 12, 10, 4, 0, 0, 0, roma).toInstant().toEpochMilli(), "Ripasso: fra 3 giorni");
+        KanjiSrs.Stato sb = KanjiSrs.risposta(s2, false, domani4, roma);
+        eq(sb.livello, 1, "Ripasso: sbagliata a livello 2 -> 1");
+        eq(sb.prossimo, domani4 + KanjiSrs.RIPROVA_MS, "Ripasso: sbagliata -> fra 10 minuti");
+        eq(sb.sbagliate, 1, "Ripasso: conta le sbagliate");
+        KanjiSrs.Stato s5 = new KanjiSrs.Stato(5, sera, 9, 0, sera);
+        eq(KanjiSrs.risposta(s5, false, sera, roma).livello, 3, "Ripasso: da 5 sbagliando si scende a 3");
+        eq(KanjiSrs.risposta(new KanjiSrs.Stato(6, sera, 9, 0, sera), true, sera, roma).livello, 6, "Ripasso: massimo 6");
+        KanjiSrs.Stato lsg = KanjiSrs.loSoGia(null, sera, roma);
+        eq(KanjiSrs.etichetta(lsg), "imparato", "Ripasso: lo so gia' = imparato");
+        eq(KanjiSrs.giorniAlRipasso(lsg, sera, roma), 7, "Ripasso: lo so gia' -> fra una settimana");
+        Map<String, KanjiSrs.Stato> stati = new HashMap<String, KanjiSrs.Stato>();
+        stati.put("A", new KanjiSrs.Stato(1, sera - 1000, 1, 0, 0));
+        stati.put("B", new KanjiSrs.Stato(1, sera - 5000, 1, 0, 0));
+        stati.put("C", new KanjiSrs.Stato(1, sera + 5000, 1, 0, 0));
+        eq(KanjiSrs.daFare(stati, sera), Arrays.asList("B", "A"), "Ripasso: da fare, prima i piu' vecchi");
+
+        // domande
+        List<KanjiCard> pool = d.inOrdine();
+        Random rnd = new Random(7);
+        int domande = 0;
+        for (KanjiCard c : pool) {
+            for (KanjiQuiz.Tipo t : KanjiQuiz.tipi(c, d)) {
+                for (int k = 0; k < 3; k++) {
+                    KanjiQuiz.Domanda q = KanjiQuiz.crea(c, t, pool, d, rnd);
+                    domande++;
+                    String cosa = "Domanda " + t + " su " + c.kanji;
+                    eq(q.tipo, t, cosa + ": tipo");
+                    eq(q.opzioni.size(), 4, cosa + ": 4 risposte");
+                    eq(new HashSet<String>(q.opzioni).size(), q.opzioni.size(), cosa + ": risposte diverse");
+                    check(q.giusta >= 0 && q.giusta < q.opzioni.size(), cosa + ": indice della giusta");
+                    String g = q.opzioni.get(q.giusta);
+                    if (t == KanjiQuiz.Tipo.SIGNIFICATO) eq(g, c.significato, cosa + ": giusta");
+                    if (t == KanjiQuiz.Tipo.QUALE_KANJI) eq(g, c.kanji, cosa + ": giusta");
+                    if (t == KanjiQuiz.Tipo.LETTURA) {
+                        check(q.mostra.contains(c.kanji), cosa + ": parola con il kanji");
+                        eq(g, q.lettura, cosa + ": giusta");
+                    }
+                    if (t == KanjiQuiz.Tipo.CARTELLO) {
+                        check(q.mostra.contains(c.kanji), cosa + ": cartello con il kanji");
+                        eq(g, d.cartello(q.mostra).significato, cosa + ": giusta");
+                    }
+                    if (t == KanjiQuiz.Tipo.QUALE_KANJI) {
+                        for (String o : q.opzioni) {
+                            if (!o.equals(c.kanji)) check(!d.scheda(o).significato.contains("famiglia") || !c.significato.contains("famiglia"),
+                                cosa + ": niente significati che si sovrappongono");
+                        }
+                    }
+                }
+            }
+        }
+        check(domande > 900, "Domande: ne sono state create " + domande);
+        for (int k = 0; k < 20; k++) {
+            KanjiQuiz.Domanda q = KanjiQuiz.crea(d.scheda("辛"), KanjiQuiz.Tipo.LETTURA, pool, d, rnd);
+            eq(q.mostra, "辛口", "Domande: 辛い si legge in due modi, quindi si chiede 辛口");
+        }
+        eq(KanjiQuiz.scegli(eki, 0, d, rnd), KanjiQuiz.Tipo.SIGNIFICATO, "Domande: appena presentato -> cosa vuol dire");
+        check(KanjiQuiz.tipi(d.scheda("口"), d).contains(KanjiQuiz.Tipo.CARTELLO), "Domande: 口 ha il cartello");
+        check(!KanjiQuiz.tipi(d.scheda("父"), d).contains(KanjiQuiz.Tipo.CARTELLO), "Domande: 父 senza cartello");
+        KanjiQuiz.Domanda qe = KanjiQuiz.crea(d.scheda("出"), KanjiQuiz.Tipo.CARTELLO, pool, d, new Random(1));
+        check(qe.mostra.contains("出"), "Domande: cartello con 出");
+
+        // frequenze negli episodi
+        KanjiCount kc = new KanjiCount();
+        kc.aggiungi("ep1", Arrays.asList(new Cue(1000, 2000, "今日は何を食べる？"), new Cue(3000, 4000, "何？"),
+            new Cue(5000, 6000, "駅まで走ろう！"), new Cue(7000, 8000, "人々")));
+        eq(kc.conta("何"), 2, "Frequenze: 何 due volte");
+        eq(kc.esempio("何").testo, "今日は何を食べる？", "Frequenze: esempio non cortissimo");
+        eq(kc.esempio("駅").inizio, 5000L, "Frequenze: dove si vede 駅");
+        eq(kc.conta("々"), 0, "Frequenze: 々 non e' un kanji");
+        eq(kc.piuFrequenti(2, Arrays.asList("今")), Arrays.asList("何", "人"), "Frequenze: i piu' frequenti senza gli esclusi");
     }
 
     static String furi(String s, String r) {

@@ -24,8 +24,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.nihongo.ui.screens.ImpostazioniScreen
+import app.nihongo.ui.screens.KanjiRipassoScreen
+import app.nihongo.ui.screens.KanjiSchedaScreen
+import app.nihongo.ui.screens.KanjiScreen
 import app.nihongo.ui.screens.LibreriaScreen
 import app.nihongo.ui.screens.PercorsoScreen
 import app.nihongo.ui.screens.PlayerScreen
@@ -34,30 +39,46 @@ import app.nihongo.ui.screens.SenseiScreen
 import app.nihongo.ui.screens.SenseiViewModel
 import app.nihongo.ui.screens.VoceScreen
 
-enum class Tab(val label: String, val icon: ImageVector) {
+/** Le schede in basso. Kanji ha come icona il kanji 漢, come nella bozza. */
+enum class Tab(val label: String, val icon: ImageVector?, val glifo: String? = null) {
     Libreria("Libreria", Icons.Outlined.VideoLibrary),
+    Kanji("Kanji", null, "漢"),
     Ripasso("Ripasso", Icons.Outlined.Style),
     Sensei("Sensei", Icons.Outlined.ChatBubbleOutline),
-    Impostazioni("Impostazioni", Icons.Outlined.Settings),
+    Impostazioni("Impostaz.", Icons.Outlined.Settings),
 }
 
-/** Schermate a tutto schermo sopra le schede: "percorso", "voce" oppure "player|<id>|<ms>". */
+/**
+ * Schermate a tutto schermo sopra le schede, in pila (indietro torna alla precedente):
+ * "percorso", "voce", "player|<id>|<ms>", "kanji|<kanji>", "kanjiripasso|<sessione>".
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun App() {
     var tab by rememberSaveable { mutableStateOf(Tab.Sensei) }
-    var sopra by rememberSaveable { mutableStateOf<String?>(null) }
+    var pila by rememberSaveable { mutableStateOf("") }
     val sensei: SenseiViewModel = viewModel()
 
-    BackHandler(enabled = sopra != null) { sopra = null }
+    val schermate = pila.split('\n').filter { it.isNotEmpty() }
+    fun apri(s: String) {
+        pila = (schermate + s).joinToString("\n")
+    }
+    fun indietro() {
+        pila = schermate.dropLast(1).joinToString("\n")
+    }
+    fun chiudiTutto() {
+        pila = ""
+    }
 
-    val s = sopra
+    BackHandler(enabled = schermate.isNotEmpty()) { indietro() }
+
+    val s = schermate.lastOrNull()
     when {
         s == "percorso" -> {
             PercorsoScreen(
-                onBack = { sopra = null },
+                onBack = { indietro() },
                 onVerifica = {
-                    sopra = null
+                    chiudiTutto()
                     tab = Tab.Sensei
                     sensei.startVerifica()
                 },
@@ -65,7 +86,7 @@ fun App() {
             return
         }
         s == "voce" -> {
-            VoceScreen(onBack = { sopra = null })
+            VoceScreen(onBack = { indietro() })
             return
         }
         s != null && s.startsWith("player|") -> {
@@ -73,12 +94,29 @@ fun App() {
             PlayerScreen(
                 episodioId = parti.getOrElse(1) { "" },
                 inizioMs = parti.getOrNull(2)?.toLongOrNull() ?: -1L,
-                onBack = { sopra = null },
+                onBack = { indietro() },
                 onChiediMisaki = { testo ->
-                    sopra = null
+                    chiudiTutto()
                     tab = Tab.Sensei
                     sensei.send(testo)
                 },
+                onApriKanji = { k -> apri("kanji|$k") },
+            )
+            return
+        }
+        s != null && s.startsWith("kanji|") -> {
+            KanjiSchedaScreen(
+                kanji = s.removePrefix("kanji|"),
+                onBack = { indietro() },
+                onRiascolta = { id, ms -> apri("player|$id|$ms") },
+            )
+            return
+        }
+        s != null && s.startsWith("kanjiripasso|") -> {
+            KanjiRipassoScreen(
+                sessione = s.removePrefix("kanjiripasso|"),
+                onBack = { indietro() },
+                onApri = { k -> apri("kanji|$k") },
             )
             return
         }
@@ -92,8 +130,11 @@ fun App() {
                     NavigationBarItem(
                         selected = tab == t,
                         onClick = { tab = t },
-                        icon = { Icon(t.icon, contentDescription = null) },
-                        label = { Text(t.label) },
+                        icon = {
+                            if (t.icon != null) Icon(t.icon, contentDescription = null)
+                            else Text(t.glifo ?: "", fontSize = 20.sp)
+                        },
+                        label = { Text(t.label, maxLines = 1, overflow = TextOverflow.Clip) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Pal.Accent,
                             selectedTextColor = Pal.Accent,
@@ -113,13 +154,17 @@ fun App() {
                 .consumeWindowInsets(pad)
         ) {
             when (tab) {
-                Tab.Libreria -> LibreriaScreen(onPlay = { id -> sopra = "player|$id|-1" })
-                Tab.Ripasso -> RipassoScreen(onAscolta = { id, ms -> sopra = "player|$id|$ms" })
+                Tab.Libreria -> LibreriaScreen(onPlay = { id -> apri("player|$id|-1") })
+                Tab.Kanji -> KanjiScreen(
+                    onApri = { k -> apri("kanji|$k") },
+                    onRipasso = { apri("kanjiripasso|${System.currentTimeMillis()}") },
+                )
+                Tab.Ripasso -> RipassoScreen(onAscolta = { id, ms -> apri("player|$id|$ms") })
                 Tab.Sensei -> SenseiScreen(
                     onOpenSettings = { tab = Tab.Impostazioni },
-                    onOpenPercorso = { sopra = "percorso" },
+                    onOpenPercorso = { apri("percorso") },
                 )
-                Tab.Impostazioni -> ImpostazioniScreen(onControlloVoce = { sopra = "voce" })
+                Tab.Impostazioni -> ImpostazioniScreen(onControlloVoce = { apri("voce") })
             }
         }
     }

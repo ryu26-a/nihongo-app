@@ -1,0 +1,53 @@
+# Cartelli veri per le domande. Generato da tools/kanji/genera.py: si modifica la', non qui.
+# parola	lettura	significato	dove	contrario
+入口	いりぐち	Entrata	su una porta	出口
+出口	でぐち	Uscita	in una stazione	入口
+非常口	ひじょうぐち	Uscita di emergenza	sopra una porta	-
+東口	ひがしぐち	Uscita est	in una stazione	西口
+西口	にしぐち	Uscita ovest	in una stazione	東口
+南口	みなみぐち	Uscita sud	in una stazione	北口
+北口	きたぐち	Uscita nord	in una stazione	南口
+押	おす	Spingere	su una porta	引
+引	ひく	Tirare	su una porta	押
+男	おとこ	Bagno uomini	su una porta	女
+女	おんな	Bagno donne	su una porta	男
+開	ひらく	Apri le porte	nell'ascensore	閉
+閉	とじる	Chiudi le porte	nell'ascensore	開
+禁煙	きんえん	Vietato fumare	in un locale	-
+立入禁止	たちいりきんし	Vietato l'accesso	su un cancello	-
+止まれ	とまれ	Stop	sulla strada	-
+危険	きけん	Pericolo	in un cantiere	-
+営業中	えいぎょうちゅう	Aperto	su un negozio	準備中
+準備中	じゅんびちゅう	Chiuso (in preparazione)	su un negozio	営業中
+使用中	しようちゅう	Occupato	sulla porta del bagno	-
+本日休業	ほんじつきゅうぎょう	Oggi chiuso	su un negozio	-
+定休日	ていきゅうび	Giorno di chiusura	su un negozio	-
+お手洗い	おてあらい	Bagni	in un locale	-
+乗り場	のりば	Punto d'imbarco	in una stazione	-
+乗り換え	のりかえ	Cambio treno	in una stazione	-
+降り口	おりぐち	Uscita per scendere	sull'autobus	-
+一番線	いちばんせん	Binario 1	in una stazione	-
+急行	きゅうこう	Espresso	sul tabellone dei treni	-
+特急	とっきゅう	Rapido (limited express)	sul tabellone dei treni	-
+各駅停車	かくえきていしゃ	Ferma in tutte le stazioni	sul tabellone dei treni	-
+上り	のぼり	Verso Tokyo	in una stazione	下り
+下り	くだり	In partenza da Tokyo	in una stazione	上り
+新幹線	しんかんせん	Shinkansen	in una stazione	-
+地下鉄	ちかてつ	Metropolitana	per strada	-
+駐車場	ちゅうしゃじょう	Parcheggio	per strada	-
+大人	おとな	Adulti	alla biglietteria	小人
+小人	しょうにん	Bambini (tariffa)	alla biglietteria	大人
+現金のみ	げんきんのみ	Solo contanti	alla cassa	-
+半額	はんがく	Metà prezzo	su un'etichetta	-
+百円ショップ	ひゃくえんショップ	Negozio da 100 yen	per strada	-
+定食	ていしょく	Menù fisso	in un ristorante	-
+生ビール	なまビール	Birra alla spina	in un menù	-
+日本酒	にほんしゅ	Sake	in un menù	-
+牛丼	ぎゅうどん	Ciotola di riso e manzo	in un menù	-
+焼き鳥	やきとり	Spiedini di pollo	in un menù	-
+病院	びょういん	Ospedale	per strada	-
+銀行	ぎんこう	Banca	per strada	-
+交番	こうばん	Posto di polizia	per strada	-
+市役所	しやくしょ	Municipio	per strada	-
+神社	じんじゃ	Santuario	per strada	-
+外国人	がいこくじん	Stranieri	all'aeroporto	-

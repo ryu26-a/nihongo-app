@@ -37,8 +37,11 @@ e l'elenco delle frasi salvate. Le bozze delle schermate approvate da Giuseppe s
   saltando video e audio; zlib e header stripping; file troncati), `SubtitlePick` (traccia giapponese dal contenuto
   — quota di battute con kana — e traduzione ita/eng; allineamento per sovrapposizione dei tempi), `JapaneseText`
   (kana/kanji, furigana allineati sopra i soli kanji), `Progress` (la regola avanti/fermati), `Curriculum` (le 18 tappe;
-  gli id non si cambiano mai: sono le chiavi del quaderno).
+  gli id non si cambiano mai: sono le chiavi del quaderno), `KanjiCard`/`KanjiData` (schede e cartelli da
+  `assets/kanji`), `KanjiSrs` (ripasso dilazionato), `KanjiQuiz` (domande), `KanjiCount` (frequenze negli episodi),
+  `Romaji`.
 - `ai/`: `Claude` (chiamata alle API), `Misaki` (personaggio, formato, data e ora), `Significati` (parola toccata, Haiku, cache),
+  `SchedaKanji` (schede dei kanji degli episodi preparate da Claude Sonnet, controllate e salvate),
   `Parlato` (righe giapponesi da leggere ad alta voce, nomi leggibili delle voci; senza Android, `ParlatoTest`).
 - `data/`: `SecureStore` (chiave API cifrata con il Keystore), `Settings`, `ChatStore` (conversazione),
   `Quaderno` (progressi, errori, parole, frasi, diario in `files/quaderno.json`), `Libreria` (episodi in
@@ -111,10 +114,29 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
 - Prompt: sezione RISPOSTE A VOCE sempre presente; con la modalita' voce `systemPrompt(..., voce = true)` aggiunge
   MODALITA' VOCE ATTIVA (esercizi da dire, una richiesta chiara, far ripetere la frase giusta).
 
+## Sezione Kanji (06/12/2026)
+
+- Scelte di Giuseppe: riconoscere e leggere (non scrivere), trucchi in italiano; prima i kanji pratici, poi quelli
+  dei suoi episodi. Bozze approvate sulla tela (riga 2: Kanji, Scheda, Ripasso, Kanji nella parola toccata).
+- **Dati**: `tools/kanji/genera.py` e' la fonte (120 kanji in 8 gruppi da 15, nell'ordine in cui si imparano, e 51
+  cartelli veri); lo script controlla tutto (letture in kana, parole che contengono il kanji, niente doppioni) e
+  scrive `app/src/main/assets/kanji/pratici.tsv` e `cartelli.tsv`. Si modifica lo script, mai i .tsv a mano.
+  Due significati non devono avere parole importanti in comune (le domande li scarterebbero comunque).
+- **Progressi**: `data/KanjiStore` in `files/kanji.json` (stato per kanji: livello, prossimo ripasso, giuste,
+  sbagliate; nuovi di oggi) e schede di Claude in `files/kanji_schede.json`. Ripasso: livelli 0-6, intervalli
+  1/3/7/14/30/60 giorni dalle 4 del mattino, sbagliata = scende e torna dopo 10 minuti; imparato da livello 3.
+  5 nuovi al giorno dai pratici in ordine; finiti i pratici, i piu' frequenti degli episodi (schede preparate al volo).
+- **Domande**: cartello (il cartello opposto come risposta sbagliata preferita), significato, lettura (mai parole
+  con due letture nella stessa scheda, es. 辛い), quale kanji. Risposte sbagliate: due dallo stesso gruppo, il resto
+  da fuori, scartando i significati che si sovrappongono.
+- **Schermate**: `KanjiScreen` (scheda in basso), `KanjiSchedaScreen`, `KanjiRipassoScreen` (+ ViewModel con chiave
+  per sessione), `KanjiUi` (tessere, legenda, spiegazioni, `KanjiDellaParola` nel foglio della parola del player).
+  `App`: pila di schermate (`player|..`, `kanji|<k>`, `kanjiripasso|<sessione>`), indietro toglie l'ultima.
+
 ## Prossimi passi
 
-1. **Sezione Kanji** (bozze sulla tela, riga 2): kanji pratici curati, poi quelli degli episodi; ripasso dilazionato.
-2. **Whisper sul telefono** per l'ascolto senza internet (e senza Google), poi per i sottotitoli.
+1. **Whisper sul telefono** per l'ascolto senza internet (e senza Google), poi per i sottotitoli.
+2. Kanji: eventuali ritocchi dopo l'uso vero (velocita' dei nuovi, gruppi, trucchi).
 3. **Generazione dei sottotitoli** dall'audio degli episodi (Whisper).
 4. **Ripasso** con ripetizione dilazionata (flashcard dalle frasi salvate, voce originale dall'episodio).
 5. Possibili: traccia di sottotitoli interna agli .mp4 (tx3g), schermo intero orizzontale nel player.

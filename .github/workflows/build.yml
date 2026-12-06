@@ -75,6 +75,22 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace testReleaseUnitTest assembleRelease
 
+      - name: Controllo dell'APK (dizionario giapponese dentro e non rinominato)
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          N=$(unzip -l "$APK" | grep -cE "com/atilika/kuromoji/ipadic/[A-Za-z]+\.bin")
+          echo "File del dizionario nell'APK: $N"
+          if [ "$N" -lt 5 ]; then echo "::error::Il dizionario di Kuromoji non e' finito nell'APK"; exit 1; fi
+          AA=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -name apkanalyzer -type f 2>/dev/null | head -1)
+          if [ -n "$AA" ]; then
+            "$AA" dex packages "$APK" | grep -q "com.atilika.kuromoji.ipadic.Tokenizer" \
+              && echo "Classi di Kuromoji presenti con il loro nome" \
+              || { echo "::error::R8 ha rinominato o tolto le classi di Kuromoji"; exit 1; }
+          else
+            echo "::warning::apkanalyzer non trovato: controllo delle classi saltato"
+          fi
+          ls -la "$APK"
+
       - name: Conserva l'APK tra gli artefatti
         uses: actions/upload-artifact@v4
         with:

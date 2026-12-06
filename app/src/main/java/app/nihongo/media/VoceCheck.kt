@@ -119,13 +119,24 @@ object VoceCheck {
         }
     }
 
+    /** Le voci giapponesi di un motore: prima quelle pronte senza internet, poi quelle online, poi da scaricare. */
     fun vociGiapponesi(tts: TextToSpeech): List<Voice> = try {
-        tts.voices?.filter { it.locale.language == "ja" }?.sortedByDescending { it.quality } ?: emptyList()
+        tts.voices?.filter { it.locale.language == "ja" }?.sortedWith(compareBy<Voice>({ gruppo(it) }, { it.name }))
+            ?: emptyList()
     } catch (e: Exception) {
         emptyList()
     }
 
     fun daScaricare(v: Voice): Boolean = v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
+
+    fun prontaOffline(v: Voice): Boolean = !v.isNetworkConnectionRequired && !daScaricare(v)
+
+    /** 0 pronta senza internet, 1 solo online, 2 da scaricare. */
+    fun gruppo(v: Voice): Int = when {
+        daScaricare(v) -> 2
+        v.isNetworkConnectionRequired -> 1
+        else -> 0
+    }
 
     fun linguaGiapponese(tts: TextToSpeech): Int = try {
         tts.isLanguageAvailable(Locale.JAPAN)

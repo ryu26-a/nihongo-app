@@ -1,5 +1,14 @@
 # Versioni
 
+## 0.2 (06/12/2026 · voce di Misaki)
+
+- **Scegli la voce di Misaki** (Impostazioni › Voce › Scegli la voce e controlla): l'elenco mostra tutte le voci
+  giapponesi del telefono, con ▶ per ascoltarle una per una e «Scegli» per darla a Misaki. Il motore predefinito del
+  telefono non cambia. «Scarica altre voci» apre la pagina delle voci di Google; al ritorno l'elenco si aggiorna.
+- **Misaki legge ad alta voce**: tasto «Ascolta» sotto ogni sua risposta. Legge solo il giapponese (niente
+  traduzioni, correzioni, istruzioni in italiano né letture tra parentesi), un filo più lenta del normale.
+- Il rapporto del controllo voce elenca tutte le voci e indica quella scelta per Misaki.
+
 ## 0.2 (aggiornamento del 06/12/2026 sera)
 
 - **Controllo voce** (Impostazioni › Voce): verifica sul telefono se c'e' un riconoscimento vocale e se capisce il

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,6 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,6 +40,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -55,13 +59,14 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.nihongo.ai.Claude
 import app.nihongo.ai.Misaki
+import app.nihongo.ai.Parlato
 import app.nihongo.core.Curriculum
-import app.nihongo.core.JapaneseText
 import app.nihongo.data.ChatMsg
 import app.nihongo.data.ChatStore
 import app.nihongo.data.Quaderno
 import app.nihongo.data.SecureStore
 import app.nihongo.data.Settings
+import app.nihongo.media.VoceMisaki
 import app.nihongo.ui.MisakiAvatar
 import app.nihongo.ui.Pal
 import kotlinx.coroutines.Dispatchers
@@ -174,6 +179,9 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
         val last = visible.size + (if (vm.busy) 1 else 0) - 1
         if (last >= 0) listState.animateScrollToItem(last)
     }
+
+    // Uscendo dalla scheda Misaki smette di parlare.
+    DisposableEffect(Unit) { onDispose { VoceMisaki.ferma() } }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         // Intestazione
@@ -336,20 +344,12 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
     }
 }
 
-/** Piu' lettere latine che caratteri giapponesi: e' una riga di istruzioni in italiano. */
-private fun rigaItaliana(line: String): Boolean {
-    var latin = 0
-    var jp = 0
-    for (c in line) {
-        if (c in 'a'..'z' || c in 'A'..'Z' || c in "àèéìòù") latin++
-        else if (JapaneseText.isKana(c) || JapaneseText.isKanji(c)) jp++
-    }
-    return latin > jp
-}
-
 /** Le righe di Misaki: giapponese grande, "→" traduzione, "✎" correzione, istruzioni in italiano piu' piccole. */
 @Composable
 private fun MisakiBubble(text: String, showTranslation: Boolean) {
+    val ctx = LocalContext.current
+    val parlato = remember(text) { Parlato.testoParlato(text) }
+    val id = remember(text) { "m" + text.hashCode() }
     Row(Modifier.fillMaxWidth()) {
         Column(
             Modifier
@@ -383,10 +383,30 @@ private fun MisakiBubble(text: String, showTranslation: Boolean) {
                                         .background(Pal.YellowSoft, RoundedCornerShape(10.dp))
                                         .padding(horizontal = 10.dp, vertical = 6.dp),
                                 )
-                                rigaItaliana(line) -> Text(line, color = Pal.TextSoft, fontSize = 15.sp, lineHeight = 21.sp)
+                                Parlato.rigaItaliana(line) -> Text(line, color = Pal.TextSoft, fontSize = 15.sp, lineHeight = 21.sp)
                                 else -> Text(line, color = Pal.Text, fontSize = 19.sp, lineHeight = 28.sp)
                             }
                         }
+                }
+            }
+            if (parlato.isNotEmpty()) {
+                // Legge ad alta voce solo le righe giapponesi, con la voce scelta nel Controllo voce.
+                val attivo = VoceMisaki.inCorso.value == id
+                TextButton(
+                    onClick = { if (attivo) VoceMisaki.ferma() else VoceMisaki.parla(ctx, id, parlato) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .height(32.dp),
+                ) {
+                    Icon(
+                        if (attivo) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = null,
+                        tint = if (attivo) Pal.Accent else Pal.Muted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (attivo) "Ferma" else "Ascolta", color = if (attivo) Pal.Accent else Pal.Muted, fontSize = 13.sp)
                 }
             }
         }

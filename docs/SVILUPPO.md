@@ -38,12 +38,13 @@ e l'elenco delle frasi salvate. Le bozze delle schermate approvate da Giuseppe s
   — quota di battute con kana — e traduzione ita/eng; allineamento per sovrapposizione dei tempi), `JapaneseText`
   (kana/kanji, furigana allineati sopra i soli kanji), `Progress` (la regola avanti/fermati), `Curriculum` (le 18 tappe;
   gli id non si cambiano mai: sono le chiavi del quaderno).
-- `ai/`: `Claude` (chiamata alle API), `Misaki` (personaggio, formato, data e ora), `Significati` (parola toccata, Haiku, cache).
+- `ai/`: `Claude` (chiamata alle API), `Misaki` (personaggio, formato, data e ora), `Significati` (parola toccata, Haiku, cache),
+  `Parlato` (righe giapponesi da leggere ad alta voce, nomi leggibili delle voci; senza Android, `ParlatoTest`).
 - `data/`: `SecureStore` (chiave API cifrata con il Keystore), `Settings`, `ChatStore` (conversazione),
   `Quaderno` (progressi, errori, parole, frasi, diario in `files/quaderno.json`), `Libreria` (episodi in
   `files/libreria.json`, battute in `files/sottotitoli/<id>_ja.json` e `_tr.json`, copertine in `files/copertine/`).
 - `media/`: `Importer` (permesso persistente sul file, durata, analisi .mkv, copertina, sottotitoli da file),
-  `Giapponese` (Kuromoji: parole, letture, tipo in italiano).
+  `Giapponese` (Kuromoji: parole, letture, tipo in italiano), `VoceCheck` (controllo voce), `VoceMisaki` (la voce di Misaki).
 - `ui/`: `Theme` (colori `Pal`), `App` (schede + schermate sopra: percorso e player), `Components`.
 - `ui/screens/`: `SenseiScreen` (+ `SenseiViewModel`), `PercorsoScreen`, `LibreriaScreen` (+ `LibreriaViewModel`),
   `PlayerScreen`, `Placeholders` (Ripasso: elenco frasi salvate), `ImpostazioniScreen`.
@@ -80,13 +81,30 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
 - Scopo: scegliere la strada della voce sui fatti del Pixel con GrapheneOS (dove di solito manca il riconoscimento
   di Google) prima di aggiungere un modello Whisper da centinaia di MB.
 
+## Voce di Misaki (06/12/2026)
+
+- Esito del controllo sul Pixel di Giuseppe: il riconoscimento del giapponese funziona con il servizio di Google
+  (`com.google.android.tts`, solo online); il motore di voce predefinito e' GrapheneOS Speech Services, senza
+  giapponese, e **non va cambiato**; il motore di Google ha 17 voci giapponesi, 5 pronte senza internet. La voce
+  di base (`ja-JP-language`) e' maschile: per questo la voce si sceglie a mano.
+- `VoceScreen`: tutte le voci giapponesi di ogni motore (prima le pronte offline, poi online, poi da scaricare), ▶ per
+  ascoltarle, «Scegli» per Misaki, «Scarica altre voci» (`ACTION_INSTALL_TTS_DATA` verso il pacchetto del motore) e
+  rilettura automatica al ritorno; il rapporto elenca tutte le voci e segna quella di Misaki.
+- Scelta salvata in `Settings` (`misaki_motore`, `misaki_voce`). `VoceMisaki` apre un solo `TextToSpeech` per l'app
+  chiedendo il motore per nome (Google se non c'e' scelta; Android ripiega da solo sul predefinito se manca) e usa la
+  voce scelta, velocita' 0,9. `ricarica()` quando cambia la scelta.
+- Chat: tasto «Ascolta» sotto ogni risposta di Misaki; legge solo le righe giapponesi (`Parlato.testoParlato`: niente
+  traduzioni, correzioni, istruzioni in italiano, riga REGISTRO, letture tra parentesi dopo i kanji, romaji).
+  Uscendo dalla scheda smette di parlare.
+
 ## Prossimi passi
 
-1. **Voce**: riconoscimento vocale del giapponese sul telefono (da verificare cosa regge GrapheneOS senza servizi
-   Google, candidato whisper.cpp) e voce femminile per Misaki; interrogazione a voce.
-2. **Generazione dei sottotitoli** dall'audio degli episodi (stesso motore della voce).
-3. **Ripasso** con ripetizione dilazionata (flashcard dalle frasi salvate, voce originale dall'episodio).
-4. Possibili: traccia di sottotitoli interna agli .mp4 (tx3g), schermo intero orizzontale nel player.
+1. **Interrogazione a voce** con Misaki: «Tieni premuto e rispondi» con il riconoscimento di Google (ja-JP, online),
+   messaggio vocale con trascrizione in chat, Misaki che legge da sola le domande. Whisper sul telefono piu' avanti.
+2. **Sezione Kanji** (bozze sulla tela, riga 2): kanji pratici curati, poi quelli degli episodi; ripasso dilazionato.
+3. **Generazione dei sottotitoli** dall'audio degli episodi (Whisper).
+4. **Ripasso** con ripetizione dilazionata (flashcard dalle frasi salvate, voce originale dall'episodio).
+5. Possibili: traccia di sottotitoli interna agli .mp4 (tx3g), schermo intero orizzontale nel player.
 
 ## Note pratiche per chi riprende
 

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nihongo.BuildConfigInfo
 import app.nihongo.ai.Claude
+import app.nihongo.ai.Parlato
 import app.nihongo.data.SecureStore
 import app.nihongo.data.Settings
 import app.nihongo.ui.Pal
@@ -60,6 +61,7 @@ fun ImpostazioniScreen(onControlloVoce: () -> Unit) {
     var translation by remember { mutableStateOf(Settings.showTranslation(ctx)) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    val voceMisaki = remember { Settings.misakiVoceNome(ctx) }
 
     Column(
         Modifier
@@ -184,12 +186,19 @@ fun ImpostazioniScreen(onControlloVoce: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             SectionLabel("Voce")
             Card {
-                Text("Controllo voce", color = Pal.Text, fontSize = 15.sp)
+                Text("Voce di Misaki", color = Pal.Text, fontSize = 15.sp)
                 Text(
-                    "Verifica se il telefono sa capire il giapponese parlato e se ha una voce giapponese per Misaki.",
+                    if (voceMisaki != null) "Scelta: ${Parlato.etichettaVoce(voceMisaki)}"
+                    else "Non ancora scelta: per ora legge con la voce giapponese di base di Google.",
+                    color = if (voceMisaki != null) Pal.Green else Pal.Yellow,
+                    fontSize = 12.sp,
+                )
+                Text(
+                    "Nel controllo voce ascolti le voci giapponesi del telefono e scegli quella di Misaki. " +
+                        "Lì verifichi anche che il telefono capisca il giapponese parlato.",
                     color = Pal.Muted, fontSize = 12.sp,
                 )
-                OutlinedButton(onClick = onControlloVoce) { Text("Avvia il controllo", color = Pal.Text) }
+                OutlinedButton(onClick = onControlloVoce) { Text("Scegli la voce e controlla", color = Pal.Text) }
             }
 
             Spacer(Modifier.height(6.dp))

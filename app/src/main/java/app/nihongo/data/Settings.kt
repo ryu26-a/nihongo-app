@@ -34,6 +34,10 @@ object Settings {
     fun playerVelocita(ctx: Context) = prefs(ctx).getFloat("player_velocita", 1f)
     fun setPlayerVelocita(ctx: Context, v: Float) = prefs(ctx).edit().putFloat("player_velocita", v).apply()
 
+    /** Interrogazione a voce: in basso "Tieni premuto e rispondi" e Misaki legge da sola le sue risposte. */
+    fun modoVoce(ctx: Context) = prefs(ctx).getBoolean("modo_voce", false)
+    fun setModoVoce(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("modo_voce", v).apply()
+
     // --- Voce di Misaki (scelta nel Controllo voce; null = non ancora scelta) ---
     fun misakiMotore(ctx: Context): String? = prefs(ctx).getString("misaki_motore", null)
     fun misakiVoceNome(ctx: Context): String? = prefs(ctx).getString("misaki_voce", null)

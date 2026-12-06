@@ -1,5 +1,16 @@
 # Versioni
 
+## 0.2 (06/12/2026 · interrogazione a voce)
+
+- **Rispondi a voce a Misaki**: nella scheda Sensei il tasto 🎤 accanto al campo di scrittura passa alla modalità
+  voce. Tieni premuto «Tieni premuto e rispondi», parla in giapponese e lascia: il riconoscimento di Google trascrive
+  (serve internet) e la risposta arriva a Misaki come messaggio «detto a voce». Il tasto ⌨ torna alla tastiera.
+- In modalità voce Misaki **legge da sola** ogni nuova risposta con la voce scelta, propone esercizi da dire ad alta
+  voce e, se sbagli, ti fa ripetere la frase giusta. Delle risposte a voce giudica parole, particelle e
+  coniugazioni, non kanji e punteggiatura (li sceglie il trascrittore). Se la trascrizione non ha senso ti chiede
+  di ripetere più lentamente, senza contarlo come errore.
+- Mentre tieni premuto, Misaki smette di parlare (il microfono non deve sentirla).
+
 ## 0.2 (06/12/2026 · voce di Misaki)
 
 - **Scegli la voce di Misaki** (Impostazioni › Voce › Scegli la voce e controlla): l'elenco mostra tutte le voci

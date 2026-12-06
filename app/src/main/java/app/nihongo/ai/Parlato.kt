@@ -62,6 +62,13 @@ object Parlato {
         .filter { JapaneseText.hasJapanese(it) }
         .joinToString("\n")
 
+    /** Il testo da mandare a Misaki per una risposta detta a voce. */
+    fun messaggioVocale(trascrizione: String): String = Misaki.VOICE_PREFIX + " " + trascrizione.trim()
+
+    /** La trascrizione, se il messaggio e' stato detto a voce; altrimenti null. */
+    fun trascrizione(messaggio: String): String? =
+        if (messaggio.startsWith(Misaki.VOICE_PREFIX)) messaggio.removePrefix(Misaki.VOICE_PREFIX).trim() else null
+
     private val NOME_GOOGLE = Regex("^[a-z]{2,3}-[a-z]{2}-x-([a-z0-9]+)-(local|network)$", RegexOption.IGNORE_CASE)
 
     /** Nome leggibile di una voce: ja-jp-x-htm-local -> "Voce HTM", ja-JP-language -> "Predefinita". */

@@ -2,6 +2,7 @@ package app.nihongo.ai
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -51,6 +52,21 @@ class ParlatoTest {
     fun righeItaliane() {
         assertTrue(Parlato.rigaItaliana("Ieri hai confuso は e が 3 volte su 5."))
         assertFalse(Parlato.rigaItaliana("私は日本に行きます。"))
+    }
+
+    @Test
+    fun messaggioVocaleETrascrizione() {
+        val m = Parlato.messaggioVocale("  私は日本に行きます。 ")
+        assertEquals("🎤 私は日本に行きます。", m)
+        assertEquals("私は日本に行きます。", Parlato.trascrizione(m))
+        assertNull(Parlato.trascrizione("私は日本に行きます。"))
+    }
+
+    @Test
+    fun promptDiMisakiConLaVoce() {
+        assertTrue(Misaki.systemPrompt("Q", voce = true).contains("MODALITA' VOCE ATTIVA"))
+        assertFalse(Misaki.systemPrompt("Q").contains("MODALITA' VOCE ATTIVA"))
+        assertTrue(Misaki.systemPrompt("Q").contains("RISPOSTE A VOCE"))
     }
 
     @Test

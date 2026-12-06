@@ -1,9 +1,15 @@
 package app.nihongo.ui.screens
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import android.speech.SpeechRecognizer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +33,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -50,10 +58,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -66,6 +76,7 @@ import app.nihongo.data.ChatStore
 import app.nihongo.data.Quaderno
 import app.nihongo.data.SecureStore
 import app.nihongo.data.Settings
+import app.nihongo.media.Ascoltatore
 import app.nihongo.media.VoceMisaki
 import app.nihongo.ui.MisakiAvatar
 import app.nihongo.ui.Pal
@@ -86,6 +97,8 @@ class SenseiViewModel(app: Application) : AndroidViewModel(app) {
         private set
     /** Messaggio verde quando una tappa viene superata. */
     var annuncio by mutableStateOf<String?>(null)
+    /** Risposta di Misaki appena arrivata: in modalita' voce la schermata la legge ad alta voce. */
+    var nuovaRisposta by mutableStateOf<ChatMsg?>(null)
 
     private val ctx get() = getApplication<Application>()
 
@@ -134,7 +147,7 @@ class SenseiViewModel(app: Application) : AndroidViewModel(app) {
         busy = true
         val model = Settings.senseiModel(ctx)
         val annunciava = Quaderno.appenaSuperata != null
-        val system = Misaki.systemPrompt(Quaderno.contestoPerMisaki(ctx))
+        val system = Misaki.systemPrompt(Quaderno.contestoPerMisaki(ctx), voce = Settings.modoVoce(ctx))
         val history = Claude.normalize(msgs.takeLast(HISTORY_LIMIT).map { Claude.Msg(it.role, it.text) })
         viewModelScope.launch {
             var superata: String? = null
@@ -142,8 +155,10 @@ class SenseiViewModel(app: Application) : AndroidViewModel(app) {
                 val reply = withContext(Dispatchers.IO) {
                     Claude.send(key, model, system, history, maxTokens = 1500)
                 }
-                msgs.add(ChatMsg("assistant", reply.ifBlank { "…" }))
+                val risposta = ChatMsg("assistant", reply.ifBlank { "…" })
+                msgs.add(risposta)
                 ChatStore.save(ctx, msgs)
+                nuovaRisposta = risposta
                 if (annunciava) Quaderno.annuncioFatto(ctx)
                 Quaderno.leggiRegistro(reply)?.let { reg -> superata = Quaderno.applica(ctx, reg) }
             } catch (e: Claude.ApiError) {
@@ -180,8 +195,67 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
         if (last >= 0) listState.animateScrollToItem(last)
     }
 
-    // Uscendo dalla scheda Misaki smette di parlare.
-    DisposableEffect(Unit) { onDispose { VoceMisaki.ferma() } }
+    // --- Interrogazione a voce ---
+    var modoVoce by remember { mutableStateOf(Settings.modoVoce(ctx)) }
+    var registrando by remember { mutableStateOf(false) }
+    var prontoAscolto by remember { mutableStateOf(false) }
+    var parziale by remember { mutableStateOf("") }
+    var avvisoVoce by remember { mutableStateOf<String?>(null) }
+    val ascoltatore = remember {
+        Ascoltatore(
+            ctx = ctx,
+            onPronto = { prontoAscolto = true },
+            onParziale = { parziale = it },
+            onFine = { testo, errore ->
+                registrando = false
+                prontoAscolto = false
+                parziale = ""
+                if (!testo.isNullOrBlank()) {
+                    vm.send(Parlato.messaggioVocale(testo))
+                } else {
+                    avvisoVoce = if (errore != null) "Non ho capito ($errore): tieni premuto e riprova."
+                    else "Non ho sentito niente: tieni premuto e riprova."
+                }
+            },
+        )
+    }
+    val permessoMicrofono = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        avvisoVoce = if (ok) "Microfono concesso: ora tieni premuto e parla." else "Senza microfono la risposta a voce non funziona."
+    }
+
+    fun avviaRegistrazione() {
+        VoceMisaki.ferma() // il microfono non deve sentire Misaki
+        avvisoVoce = null
+        parziale = ""
+        prontoAscolto = false
+        registrando = true
+        ascoltatore.inizia()
+    }
+
+    fun annullaRegistrazione(avviso: String) {
+        ascoltatore.annulla()
+        registrando = false
+        prontoAscolto = false
+        parziale = ""
+        avvisoVoce = avviso
+    }
+
+    // Uscendo dalla scheda Misaki smette di parlare e di ascoltare.
+    DisposableEffect(Unit) {
+        onDispose {
+            VoceMisaki.ferma()
+            ascoltatore.annulla()
+        }
+    }
+
+    // In modalita' voce Misaki legge da sola la risposta appena arrivata.
+    LaunchedEffect(vm.nuovaRisposta) {
+        val m = vm.nuovaRisposta ?: return@LaunchedEffect
+        vm.nuovaRisposta = null
+        if (modoVoce && System.currentTimeMillis() - m.time < 60_000) {
+            VoceMisaki.parla(ctx, "m" + m.text.hashCode(), Parlato.testoParlato(m.text))
+        }
+    }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         // Intestazione
@@ -280,7 +354,24 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
             }
         }
 
-        // Scrittura
+        // Scrittura oppure risposta a voce
+        if (registrando || avvisoVoce != null) {
+            Text(
+                when {
+                    registrando && !prontoAscolto -> "Un attimo…"
+                    registrando -> "Ti ascolto…  $parziale"
+                    else -> avvisoVoce.orEmpty()
+                },
+                color = if (registrando) Pal.Text else Pal.Yellow,
+                fontSize = if (registrando && parziale.isNotEmpty()) 18.sp else 14.sp,
+                lineHeight = 24.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Pal.Nav)
+                    .clickable(enabled = !registrando) { avvisoVoce = null }
+                    .padding(start = 18.dp, end = 18.dp, top = 10.dp),
+            )
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -288,40 +379,123 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Scrivi in giapponese…", color = Pal.Faint) },
-                maxLines = 4,
-                shape = RoundedCornerShape(22.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Pal.Accent,
-                    unfocusedBorderColor = Pal.Line,
-                    focusedContainerColor = Pal.Surface,
-                    unfocusedContainerColor = Pal.Surface,
-                    cursorColor = Pal.Accent,
-                ),
-            )
-            Spacer(Modifier.size(8.dp))
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .background(if (input.isBlank() || vm.busy) Pal.Surface2 else Pal.Accent, CircleShape),
-                contentAlignment = Alignment.Center,
+            IconButton(
+                onClick = {
+                    if (registrando) annullaRegistrazione("Ascolto annullato.")
+                    modoVoce = !modoVoce
+                    Settings.setModoVoce(ctx, modoVoce)
+                    avvisoVoce = if (modoVoce) "Tieni premuto il tasto mentre parli, poi lascia: Misaki ti legge le domande." else null
+                },
             ) {
-                IconButton(
-                    onClick = {
-                        vm.send(input)
-                        input = ""
-                    },
-                    enabled = input.isNotBlank() && !vm.busy,
+                Icon(
+                    if (modoVoce) Icons.Outlined.Keyboard else Icons.Filled.Mic,
+                    contentDescription = if (modoVoce) "Scrivi" else "Rispondi a voce",
+                    tint = if (modoVoce) Pal.Muted else Pal.Accent,
+                )
+            }
+            if (modoVoce) {
+                val attivo = !vm.busy
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .background(
+                            when {
+                                registrando -> Pal.AccentSoft
+                                attivo -> Pal.Accent
+                                else -> Pal.Surface2
+                            },
+                            RoundedCornerShape(26.dp),
+                        )
+                        .border(1.dp, if (registrando) Pal.Accent else Pal.Nav, RoundedCornerShape(26.dp))
+                        .pointerInput(attivo) {
+                            detectTapGestures(onPress = {
+                                if (!attivo) return@detectTapGestures
+                                if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) !=
+                                    PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    permessoMicrofono.launch(Manifest.permission.RECORD_AUDIO)
+                                    return@detectTapGestures
+                                }
+                                if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
+                                    avvisoVoce = "Il riconoscimento vocale non è disponibile: apri il Controllo voce nelle Impostazioni."
+                                    return@detectTapGestures
+                                }
+                                val inizio = System.currentTimeMillis()
+                                avviaRegistrazione()
+                                tryAwaitRelease()
+                                if (System.currentTimeMillis() - inizio < 400) {
+                                    annullaRegistrazione("Tieni premuto mentre parli, poi lascia il dito.")
+                                } else {
+                                    ascoltatore.finisci()
+                                }
+                            })
+                        },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Invia",
-                        tint = if (input.isBlank() || vm.busy) Pal.Faint else Pal.Bg,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.Mic,
+                            contentDescription = null,
+                            tint = when {
+                                registrando -> Pal.Accent
+                                attivo -> Pal.Bg
+                                else -> Pal.Faint
+                            },
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            when {
+                                registrando -> "Lascia per inviare"
+                                attivo -> "Tieni premuto e rispondi"
+                                else -> "Misaki sta scrivendo…"
+                            },
+                            color = when {
+                                registrando -> Pal.Accent
+                                attivo -> Pal.Bg
+                                else -> Pal.Faint
+                            },
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            } else {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Scrivi in giapponese…", color = Pal.Faint) },
+                    maxLines = 4,
+                    shape = RoundedCornerShape(22.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Pal.Accent,
+                        unfocusedBorderColor = Pal.Line,
+                        focusedContainerColor = Pal.Surface,
+                        unfocusedContainerColor = Pal.Surface,
+                        cursorColor = Pal.Accent,
+                    ),
+                )
+                Spacer(Modifier.size(8.dp))
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .background(if (input.isBlank() || vm.busy) Pal.Surface2 else Pal.Accent, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    IconButton(
+                        onClick = {
+                            vm.send(input)
+                            input = ""
+                        },
+                        enabled = input.isNotBlank() && !vm.busy,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Invia",
+                            tint = if (input.isBlank() || vm.busy) Pal.Faint else Pal.Bg,
+                        )
+                    }
                 }
             }
         }
@@ -415,19 +589,25 @@ private fun MisakiBubble(text: String, showTranslation: Boolean) {
 
 @Composable
 private fun UserBubble(text: String) {
+    val trascrizione = Parlato.trascrizione(text)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        SelectionContainer {
-            Text(
-                text,
-                color = Pal.Text,
-                fontSize = 17.sp,
-                lineHeight = 24.sp,
-                modifier = Modifier
-                    .widthIn(max = 300.dp)
-                    .background(Pal.AccentSoft, RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp))
-                    .border(1.dp, Pal.AccentLine, RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-            )
+        Column(
+            Modifier
+                .widthIn(max = 300.dp)
+                .background(Pal.AccentSoft, RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp))
+                .border(1.dp, Pal.AccentLine, RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            if (trascrizione != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Mic, contentDescription = null, tint = Pal.Accent, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("detto a voce", color = Pal.Muted, fontSize = 11.sp)
+                }
+            }
+            SelectionContainer {
+                Text(trascrizione ?: text, color = Pal.Text, fontSize = 17.sp, lineHeight = 24.sp)
+            }
         }
     }
 }

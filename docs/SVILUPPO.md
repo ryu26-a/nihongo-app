@@ -97,11 +97,24 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   traduzioni, correzioni, istruzioni in italiano, riga REGISTRO, letture tra parentesi dopo i kanji, romaji).
   Uscendo dalla scheda smette di parlare.
 
+## Interrogazione a voce (06/12/2026)
+
+- `media/Ascolto.kt` (`Ascoltatore`): `SpeechRecognizer` in ja-JP con risultati parziali; il servizio di Google
+  (`com.google.android.tts`) si chiede per nome se il predefinito del telefono e' un altro (sul Pixel c'e' anche
+  quello dell'app Claude). Pause lunghe tollerate (2,5 s, se Google lo rispetta).
+- `SenseiScreen`: tasto 🎤/⌨ a sinistra del campo; modalita' voce salvata (`Settings.modoVoce`). Tieni premuto =
+  ascolto (`detectTapGestures` + `tryAwaitRelease`), lascia = `stopListening` e invio; pressione sotto 0,4 s
+  annullata con un avviso. Permesso del microfono chiesto al primo uso. La risposta nuova di Misaki
+  (`SenseiViewModel.nuovaRisposta`) si legge da sola in modalita' voce, solo se arrivata da meno di un minuto.
+- Messaggio vocale = testo con prefisso `Misaki.VOICE_PREFIX` ("🎤"): resta nella conversazione cosi' Misaki sa che
+  e' trascritto; la bolla mostra "detto a voce" e il testo senza prefisso (`Parlato.trascrizione`).
+- Prompt: sezione RISPOSTE A VOCE sempre presente; con la modalita' voce `systemPrompt(..., voce = true)` aggiunge
+  MODALITA' VOCE ATTIVA (esercizi da dire, una richiesta chiara, far ripetere la frase giusta).
+
 ## Prossimi passi
 
-1. **Interrogazione a voce** con Misaki: «Tieni premuto e rispondi» con il riconoscimento di Google (ja-JP, online),
-   messaggio vocale con trascrizione in chat, Misaki che legge da sola le domande. Whisper sul telefono piu' avanti.
-2. **Sezione Kanji** (bozze sulla tela, riga 2): kanji pratici curati, poi quelli degli episodi; ripasso dilazionato.
+1. **Sezione Kanji** (bozze sulla tela, riga 2): kanji pratici curati, poi quelli degli episodi; ripasso dilazionato.
+2. **Whisper sul telefono** per l'ascolto senza internet (e senza Google), poi per i sottotitoli.
 3. **Generazione dei sottotitoli** dall'audio degli episodi (Whisper).
 4. **Ripasso** con ripetizione dilazionata (flashcard dalle frasi salvate, voce originale dall'episodio).
 5. Possibili: traccia di sottotitoli interna agli .mp4 (tx3g), schermo intero orizzontale nel player.

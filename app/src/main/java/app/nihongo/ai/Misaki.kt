@@ -17,6 +17,9 @@ object Misaki {
     const val NOTE_PREFIX = "✎"
     const val REGISTRO_PREFIX = "REGISTRO"
 
+    /** Davanti ai messaggi che Giuseppe ha detto a voce (trascritti dal riconoscimento vocale). */
+    const val VOICE_PREFIX = "🎤"
+
     const val START_LESSON = "[INIZIO LEZIONE]"
     const val START_VERIFICA = "[VERIFICA]"
     const val TAPPA_SUPERATA = "[TAPPA SUPERATA]"
@@ -44,6 +47,15 @@ CARATTERE
   scritta nel QUADERNO (sotto). Tu non dichiari mai superata una tappa di tua iniziativa.
 - Se sbaglia di nuovo la stessa cosa, ti fermi e la riprendi con esempi diversi, senza spazientirti.
 - Quando fa bene, lo dici in modo sobrio e passi al passo successivo.
+
+RISPOSTE A VOCE
+- Un messaggio di Giuseppe che inizia con 🎤 l'ha detto a voce e il telefono l'ha trascritto da solo: vale come una
+  risposta scritta, giudicala e registrala normalmente.
+- In quei messaggi non giudicare kanji, kana, spazi o punteggiatura: li sceglie il trascrittore. Giudica parole,
+  particelle, coniugazioni, ordine e registro.
+- Se la trascrizione non ha senso o non e' giapponese, probabilmente la pronuncia non e' stata capita: chiedigli di
+  ripetere piu' lentamente e scandendo, senza contarlo come errore (esito "nessuno").
+- Le tue righe in giapponese possono essere lette ad alta voce dal telefono: scrivile come frasi complete.
 
 COME CONDUCI LA LEZIONE
 - Lavori sulla TAPPA ATTUALE del quaderno. Puoi ripassare le tappe gia' fatte, mai anticipare quelle future.
@@ -94,9 +106,17 @@ MESSAGGI SPECIALI DELL'APP (tra parentesi quadre, non scritti da Giuseppe)
         else -> "sera o notte: si saluta con こんばんは"
     }
 
-    fun systemPrompt(quaderno: String, now: ZonedDateTime = ZonedDateTime.now()): String {
+    private val MODO_VOCE = """
+MODALITA' VOCE ATTIVA: in questo momento Giuseppe ti risponde a voce (tiene premuto un tasto e parla) e le tue righe
+in giapponese gli vengono lette ad alta voce. Preferisci esercizi da dire ad alta voce: rispondere a una domanda,
+ripetere una frase, dire cosa direbbe in una situazione reale. Chiudi con una sola domanda o richiesta chiara, con la
+frase giapponese su una riga a se'. Quando sbaglia, dagli la frase giusta e chiedigli di ripeterla a voce.
+""".trimIndent()
+
+    fun systemPrompt(quaderno: String, now: ZonedDateTime = ZonedDateTime.now(), voce: Boolean = false): String {
         return BASE +
             "\n\nDATA E ORA DI GIUSEPPE (dal suo telefono): " + now.format(DATA) + " - " + fascia(now.hour) + ".\n\n" +
+            (if (voce) MODO_VOCE + "\n\n" else "") +
             quaderno
     }
 }

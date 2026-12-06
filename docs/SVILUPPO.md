@@ -126,3 +126,7 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
 - Il motore in `core/` si prova anche in locale: `javac --release 8 -d build/coretest app/src/main/java/app/nihongo/core/*.java tools/coretest/CoreTest.java && java -cp build/coretest CoreTest tools/coretest/data`.
 - Le modifiche che toccano solo la documentazione vanno nel commit con `[skip ci]`.
 - Da una sessione di Claude il proxy di GitHub non permette di cancellare release e tag (403): si cancellano a mano.
+- Per controllare l'APK di una release da una sessione di Claude: `gh release download` non va (usa GraphQL, bloccato);
+  funziona `gh api repos/ryu26-a/nihongo-app/releases/assets/<id> -H "Accept: application/octet-stream" > n.apk`
+  (l'id dell'asset da `gh api repos/ryu26-a/nihongo-app/releases/tags/<tag>`). Il digest sha256 e' nella stessa risposta.
+- Due APK possono avere la stessa dimensione al byte anche se diversi (allineamento interno): si confronta il digest.

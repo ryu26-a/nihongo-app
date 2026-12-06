@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Un sole rosso con una nuvoletta di dialogo: giapponese + conversazione. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFE8573E"
+        android:pathData="M54,30a22,22 0,1 1,0 44a22,22 0,1 1,0 -44z" />
+    <path
+        android:fillColor="#FFF2EFE8"
+        android:pathData="M44,45h20a4,4 0,0 1,4 4v8a4,4 0,0 1,-4 4h-11l-6,5v-5h-3a4,4 0,0 1,-4 -4v-8a4,4 0,0 1,4 -4z" />
+</vector>

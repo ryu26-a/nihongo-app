@@ -1,0 +1,88 @@
+name: Compila APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # La chiave di firma nasce qui, la prima volta, protetta dalla password
+      # che Giuseppe ha messo nel secret SIGNING_PASSWORD (nessuno la conosce
+      # oltre a lui). Il file cifrato viene salvato nel repo privato e riusato
+      # da tutte le compilazioni successive, cosi' gli aggiornamenti si installano.
+      - name: Chiave di firma
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_PASSWORD" ]; then
+            echo "::warning::Manca il secret SIGNING_PASSWORD: APK firmato con chiave di prova, nessuna release."
+            exit 0
+          fi
+          if [ ${#SIGNING_PASSWORD} -lt 6 ]; then
+            echo "::error::SIGNING_PASSWORD deve avere almeno 6 caratteri."
+            exit 1
+          fi
+          KS=signing/release.p12
+          if [ ! -f "$KS" ]; then
+            mkdir -p signing
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 \
+              -alias nihongo -keyalg RSA -keysize 4096 -validity 36500 \
+              -dname "CN=Nihongo" \
+              -storepass:env SIGNING_PASSWORD -keypass:env SIGNING_PASSWORD
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add "$KS"
+            git commit -m "Chiave di firma (cifrata) [skip ci]"
+            git push
+          fi
+          keytool -list -keystore "$KS" -storepass:env SIGNING_PASSWORD -alias nihongo >/dev/null
+          echo "SIGNING_KEYSTORE_PATH=$PWD/$KS" >> "$GITHUB_ENV"
+
+      - name: Compila
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          SIGNING_KEY_ALIAS: nihongo
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace testReleaseUnitTest assembleRelease
+
+      - name: Conserva l'APK tra gli artefatti
+        uses: actions/upload-artifact@v4
+        with:
+          name: nihongo-apk
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 14
+
+      - name: Pubblica la release (per Obtainium)
+        # solo da main: le compilazioni di prova su altri rami non diventano aggiornamenti
+        if: env.SIGNING_KEYSTORE_PATH != '' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="0.1.${{ github.run_number }}"
+          cp app/build/outputs/apk/release/app-release.apk "nihongo-$V.apk"
+          gh release create "v$V" "nihongo-$V.apk" \
+            --title "Nihongo $V" \
+            --notes "Compilazione automatica del commit ${{ github.sha }}"

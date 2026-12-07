@@ -116,6 +116,20 @@ class SenseiViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startLesson() = send(Misaki.START_LESSON, hidden = true)
 
+    /** Interrogazione su un episodio: titolo e battute (giapponese, traduzione) arrivano a Misaki in un messaggio nascosto. */
+    fun interrogaEpisodio(titolo: String, righe: List<Pair<String, String?>>) {
+        if (righe.isEmpty()) return
+        val testo = buildString {
+            append(Misaki.START_EPISODIO).append(" «").append(titolo).append("»\n")
+            righe.forEach { (ja, tr) ->
+                append("- ").append(ja)
+                if (!tr.isNullOrBlank()) append(" → ").append(tr)
+                append('\n')
+            }
+        }
+        send(testo, hidden = true)
+    }
+
     fun startVerifica() {
         if (busy) return
         Quaderno.avviaVerifica(ctx)

@@ -37,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -171,7 +172,7 @@ fun durata(ms: Long): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibreriaScreen(onPlay: (String) -> Unit) {
+fun LibreriaScreen(onPlay: (String) -> Unit, onInterroga: (Episodio) -> Unit) {
     val vm: LibreriaViewModel = viewModel()
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf<Episodio?>(null) }
@@ -309,6 +310,10 @@ fun LibreriaScreen(onPlay: (String) -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Pal.Accent, contentColor = Pal.Bg),
                     ) { Text("Guarda e studia", fontWeight = FontWeight.SemiBold) }
+                    OutlinedButton(
+                        onClick = { menu = null; onInterroga(ep) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Fatti interrogare da Misaki", color = Pal.Text) }
                 }
                 AzioneSheet("Sottotitoli giapponesi da un file (.srt, .ass, .vtt)") {
                     subTipo = "ja"; subPer = ep; menu = null

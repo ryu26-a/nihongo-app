@@ -142,6 +142,7 @@ fun PlayerScreen(
     onBack: () -> Unit,
     onChiediMisaki: (String) -> Unit,
     onApriKanji: (String) -> Unit,
+    onInterrogami: (String, List<Pair<String, String?>>) -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -295,6 +296,19 @@ fun PlayerScreen(
                     if (cues.isEmpty()) "nessun sottotitolo" else "frase ${(indice + 1).coerceAtLeast(0)} di ${cues.size}",
                     color = Pal.Muted, fontSize = 12.sp,
                 )
+            }
+            if (cues.isNotEmpty()) {
+                // Misaki interroga sulle battute viste fin qui (tutto l'episodio se non e' ancora partito)
+                Box(
+                    Modifier
+                        .background(Pal.AccentSoft, RoundedCornerShape(18.dp))
+                        .border(1.dp, Pal.AccentLine, RoundedCornerShape(18.dp))
+                        .clickable {
+                            player.pause()
+                            onInterrogami(ep.titolo, righeDaInterrogare(cues, trad, indice.takeIf { it >= 0 }))
+                        }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                ) { Text("Interrogami", color = Pal.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
 

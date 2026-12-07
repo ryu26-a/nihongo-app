@@ -142,6 +142,17 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   per sessione), `KanjiUi` (tessere, legenda, spiegazioni, `KanjiDellaParola` nel foglio della parola del player).
   `App`: pila di schermate (`player|..`, `kanji|<k>`, `kanjiripasso|<sessione>`), indietro toglie l'ultima.
 
+## Interrogazione sugli episodi (07/12/2026)
+
+- Giuseppe si aspettava che "la prof" lo interrogasse sull'episodio appena visto. `righeDaInterrogare`
+  (ui/screens/Interrogazione.kt, test JVM): dal player le battute fino a quella attuale (ultime 80), dalla Libreria
+  tutto l'episodio a campione (80). `SenseiViewModel.interrogaEpisodio` manda a Misaki un messaggio nascosto
+  `[INTERROGAZIONE EPISODIO] «titolo»` con "giapponese → traduzione"; regole nel prompt (MESSAGGI SPECIALI): una
+  domanda alla volta, livello della tappa, forme cortesi accanto a quelle degli anime, esito "nessuno" (non conta
+  per la tappa), parole nuove in "parole", riepilogo e nota dopo 5-6 domande.
+- `tools/demo/episodio_prova.py`: episodio legale di un minuto (OpenJTalk via `pip install pyopenjtalk`, due scene,
+  sottotitoli jpn + ita come testo nell'MKV) per provare l'app.
+
 ## Prossimi passi
 
 1. **Whisper sul telefono** per l'ascolto senza internet (e senza Google), poi per i sottotitoli.

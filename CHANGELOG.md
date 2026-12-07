@@ -1,5 +1,15 @@
 # Versioni
 
+## 0.2 (07/12/2026 · Misaki ti interroga sugli episodi)
+
+- Nel player, in alto, **«Interrogami»**: il video si ferma e Misaki ti fa domande sulle battute che hai visto
+  fin lì (al massimo le ultime 80): cosa vuol dire, come si dice in giapponese una frase, ripetila a voce, cosa
+  risponderesti al personaggio. Con il microfono attivo rispondi a voce e lei legge le domande.
+- Nella scheda dell'episodio (Libreria) **«Fatti interrogare da Misaki»**: le domande su tutto l'episodio.
+- Queste domande non contano per la tappa del percorso; le parole che non sapevi finiscono nel quaderno e alla fine
+  Misaki fa un riepilogo.
+- Nuovo «episodio di prova» legale (tools/demo/episodio_prova.py) per provare l'app senza anime.
+
 ## 0.2 (07/12/2026 · tutti i 2136 kanji jōyō, 10 al giorno)
 
 - Oltre ai 120 pratici ci sono ora **tutti i 2136 kanji d'uso comune (jōyō)**. Dopo i pratici arrivano prima i kanji

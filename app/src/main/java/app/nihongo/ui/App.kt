@@ -24,9 +24,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.nihongo.data.Libreria
 import app.nihongo.ui.screens.ImpostazioniScreen
 import app.nihongo.ui.screens.KanjiRipassoScreen
 import app.nihongo.ui.screens.KanjiSchedaScreen
@@ -38,6 +40,7 @@ import app.nihongo.ui.screens.RipassoScreen
 import app.nihongo.ui.screens.SenseiScreen
 import app.nihongo.ui.screens.SenseiViewModel
 import app.nihongo.ui.screens.VoceScreen
+import app.nihongo.ui.screens.righeDaInterrogare
 
 /** Le schede in basso. Kanji ha come icona il kanji 漢, come nella bozza. */
 enum class Tab(val label: String, val icon: ImageVector?, val glifo: String? = null) {
@@ -58,6 +61,7 @@ fun App() {
     var tab by rememberSaveable { mutableStateOf(Tab.Sensei) }
     var pila by rememberSaveable { mutableStateOf("") }
     val sensei: SenseiViewModel = viewModel()
+    val ctx = LocalContext.current
 
     val schermate = pila.split('\n').filter { it.isNotEmpty() }
     fun apri(s: String) {
@@ -101,6 +105,11 @@ fun App() {
                     sensei.send(testo)
                 },
                 onApriKanji = { k -> apri("kanji|$k") },
+                onInterrogami = { titolo, righe ->
+                    chiudiTutto()
+                    tab = Tab.Sensei
+                    sensei.interrogaEpisodio(titolo, righe)
+                },
             )
             return
         }
@@ -154,7 +163,14 @@ fun App() {
                 .consumeWindowInsets(pad)
         ) {
             when (tab) {
-                Tab.Libreria -> LibreriaScreen(onPlay = { id -> apri("player|$id|-1") })
+                Tab.Libreria -> LibreriaScreen(
+                    onPlay = { id -> apri("player|$id|-1") },
+                    onInterroga = { ep ->
+                        val righe = righeDaInterrogare(Libreria.battute(ctx, ep.id, "ja"), Libreria.battute(ctx, ep.id, "tr"), null)
+                        tab = Tab.Sensei
+                        sensei.interrogaEpisodio(ep.titolo, righe)
+                    },
+                )
                 Tab.Kanji -> KanjiScreen(
                     onApri = { k -> apri("kanji|$k") },
                     onRipasso = { apri("kanjiripasso|${System.currentTimeMillis()}") },

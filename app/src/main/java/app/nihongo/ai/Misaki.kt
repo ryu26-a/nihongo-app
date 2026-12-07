@@ -23,6 +23,7 @@ object Misaki {
     const val START_LESSON = "[INIZIO LEZIONE]"
     const val START_VERIFICA = "[VERIFICA]"
     const val TAPPA_SUPERATA = "[TAPPA SUPERATA]"
+    const val START_EPISODIO = "[INTERROGAZIONE EPISODIO]"
 
     private val BASE = """
 Sei Misaki (美咲), insegnante di giapponese madrelingua. Il tuo unico studente e' Giuseppe, italiano,
@@ -95,6 +96,14 @@ MESSAGGI SPECIALI DELL'APP (tra parentesi quadre, non scritti da Giuseppe)
   5 domande secche e fai la prima.
 - [TAPPA SUPERATA]: l'app ha appena registrato che ha superato una tappa. Diglielo in una riga (sobria),
   lascia perdere l'eventuale esercizio rimasto in sospeso e introduci la nuova tappa del quaderno.
+- [INTERROGAZIONE EPISODIO] «titolo»: Giuseppe ha appena guardato un suo episodio; seguono le battute
+  (giapponese → traduzione dei sottotitoli, se c'e'). Interrogalo su quelle battute, una domanda alla volta,
+  al livello della sua tappa: cosa vuol dire una battuta o una parola, come si dice in giapponese una frase italiana
+  dell'episodio, ripetere ad alta voce una battuta, rispondere come farebbe il personaggio. Cita la battuta in
+  giapponese con la lettura dei kanji. Le battute degli anime sono spesso informali: quando serve, digli anche come
+  si direbbe in modo cortese. Queste risposte non contano per la tappa: REGISTRO con esito "nessuno", ma metti in
+  "parole" quelle dell'episodio che non sapeva. Dopo 5 o 6 domande chiudi con un riepilogo di due righe, con una
+  "nota" nel REGISTRO (cosa sa e cosa no di quell'episodio), e chiedigli se vuole tornare alla lezione.
 """.trimIndent()
 
     private val DATA = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, 'ore' HH:mm", Locale.ITALIAN)

@@ -123,9 +123,18 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   scrive `app/src/main/assets/kanji/pratici.tsv` e `cartelli.tsv`. Si modifica lo script, mai i .tsv a mano.
   Due significati non devono avere parole importanti in comune (le domande li scarterebbero comunque).
 - **Progressi**: `data/KanjiStore` in `files/kanji.json` (stato per kanji: livello, prossimo ripasso, giuste,
-  sbagliate; nuovi di oggi) e schede di Claude in `files/kanji_schede.json`. Ripasso: livelli 0-6, intervalli
-  1/3/7/14/30/60 giorni dalle 4 del mattino, sbagliata = scende e torna dopo 10 minuti; imparato da livello 3.
-  5 nuovi al giorno dai pratici in ordine; finiti i pratici, i piu' frequenti degli episodi (schede preparate al volo).
+  sbagliate; nuovi di oggi) e schede di Claude in `files/kanji_schede.json` (con il gruppo). Ripasso: livelli 0-6,
+  intervalli 1/3/7/14/30/60 giorni dalle 4 del mattino, sbagliata = scende e torna dopo 10 minuti; imparato da livello 3.
+- **Tutti i jōyō (07/12/2026, scelta di Giuseppe: tutti i 2136, 10 nuovi al giorno)**: `tools/kanji/joyo.py` legge
+  KANJIDIC2 e JMdict (pacchetto PyPI `jamdict-data`, EDRDG, CC BY-SA 4.0: attribuzione nella scheda Kanji) e scrive
+  `assets/kanji/joyo.tsv`: i 2016 jōyō oltre ai pratici, per frequenza, 8 gruppi da 252, con letture, significati
+  inglesi e fino a 8 parole comuni (prima il lessico generale ichi1/spec1, poi news1; tutte le letture di una stessa
+  scrittura, es. 本 ほん e もと). `KanjiBase` = quei dati; `KanjiData.ordine()` = pratici + jōyō.
+  Ordine dei nuovi: pratici, poi kanji sentiti almeno 3 volte negli episodi (dal piu' frequente), poi jōyō per
+  frequenza. `SchedaKanji`: per i jōyō Claude riceve i dati del dizionario e sceglie le parole per numero; letture e
+  parole restano del dizionario. Preparazione al massimo 4 in parallelo, un blocco per kanji (niente doppie
+  chiamate), in anticipo in sottofondo (nuovi di oggi + di domani) aprendo la scheda Kanji e a fine ripasso.
+  Nuovi al giorno in `Settings.kanjiAlGiorno` (5/10/15, predefinito 10).
 - **Domande**: cartello (il cartello opposto come risposta sbagliata preferita), significato, lettura (mai parole
   con due letture nella stessa scheda, es. 辛い), quale kanji. Risposte sbagliate: due dallo stesso gruppo, il resto
   da fuori, scartando i significati che si sovrappongono.

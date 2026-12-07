@@ -1,5 +1,16 @@
 # Versioni
 
+## 0.2 (07/12/2026 · tutti i 2136 kanji jōyō, 10 al giorno)
+
+- Oltre ai 120 pratici ci sono ora **tutti i 2136 kanji d'uso comune (jōyō)**. Dopo i pratici arrivano prima i kanji
+  che senti di più nei tuoi episodi, poi gli altri in ordine di frequenza. Nella scheda Kanji: «Kanji imparati N di
+  2136» e 8 gruppi jōyō dal più frequente al più raro.
+- Letture e parole d'esempio vengono dai dizionari liberi KANJIDIC2 e JMdict (EDRDG, CC BY-SA 4.0), dentro l'app.
+  Significato in italiano, parole scelte, pezzi e trucco li prepara Claude quando servono, partendo da quei dati:
+  le letture non le inventa. Le schede dei nuovi di oggi e di domani si preparano in anticipo, in sottofondo.
+- **10 kanji nuovi al giorno** (scelta tua); si cambia in Impostazioni › Kanji (5, 10, 15). «Altri N nuovi» alla fine.
+- Se manca internet, il ripasso si fa lo stesso: i nuovi senza scheda vengono rimandati e te lo dice.
+
 ## 0.2 (06/12/2026 · sezione Kanji)
 
 - Nuova scheda **Kanji** (漢) in basso, come nelle bozze: ripasso di oggi, quanti dei 120 kanji pratici hai

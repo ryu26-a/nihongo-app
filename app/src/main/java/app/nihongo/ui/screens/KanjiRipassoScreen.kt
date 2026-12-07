@@ -93,6 +93,9 @@ class KanjiRipassoViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var nuoviVisti by mutableIntStateOf(0)
         private set
+    /** Kanji nuovi rimandati perche' Claude non ha potuto preparare la scheda (niente internet o niente chiave). */
+    var saltati by mutableIntStateOf(0)
+        private set
 
     private val ripresi = HashSet<String>()
     private val risposti = HashSet<String>()
@@ -112,13 +115,14 @@ class KanjiRipassoViewModel(app: Application) : AndroidViewModel(app) {
             var nuovi = KanjiStore.prossimiNuovi(ctx, KanjiStore.nuoviConcessi(ctx))
             val daPreparare = nuovi.filter { KanjiStore.scheda(ctx, it) == null }
             if (daPreparare.isNotEmpty()) {
-                preparando = "Claude prepara le schede dei kanji dei tuoi episodi…"
-                for (k in daPreparare) {
-                    val esempio = KanjiStore.conteggio?.esempio(k)?.testo
-                    runCatching { withContext(Dispatchers.IO) { SchedaKanji.prepara(ctx, k, listOfNotNull(esempio)) } }
+                preparando = "Claude prepara le schede dei kanji nuovi…"
+                SchedaKanji.preparaMolte(ctx, daPreparare) { pronte, totale ->
+                    viewModelScope.launch { preparando = "Claude prepara le schede dei kanji nuovi ($pronte di $totale)…" }
                 }
                 preparando = null
+                // senza internet o senza chiave si fanno i ripassi e i nuovi che hanno gia' la scheda
                 nuovi = nuovi.filter { KanjiStore.scheda(ctx, it) != null }
+                saltati = daPreparare.count { KanjiStore.scheda(ctx, it) == null }
             }
             costruisci(daRipassare, nuovi)
             pronto = true
@@ -179,7 +183,7 @@ class KanjiRipassoViewModel(app: Application) : AndroidViewModel(app) {
         mostra()
     }
 
-    /** "Altri 5 nuovi" alla fine: si concede di piu' per oggi e si riparte. */
+    /** "Altri N nuovi" alla fine: si concede di piu' per oggi e si riparte. */
     fun ancora() {
         KanjiStore.altriNuovi(ctx)
         passi.clear()
@@ -187,6 +191,7 @@ class KanjiRipassoViewModel(app: Application) : AndroidViewModel(app) {
         giuste = 0
         risposte = 0
         nuoviVisti = 0
+        saltati = 0
         ripresi.clear()
         risposti.clear()
         pronto = false
@@ -195,6 +200,13 @@ class KanjiRipassoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun altriDisponibili(): Boolean = KanjiStore.prossimiNuovi(ctx, 1).isNotEmpty()
+
+    fun quantiAlGiorno(): Int = KanjiStore.nuoviAlGiorno(ctx)
+
+    /** Finito il ripasso: le schede dei prossimi nuovi si preparano subito in sottofondo, per domani. */
+    fun preparaDomani() {
+        SchedaKanji.preparaInAnticipo(ctx, KanjiStore.prossimiNuovi(ctx, KanjiStore.nuoviConcessi(ctx) + KanjiStore.nuoviAlGiorno(ctx)))
+    }
 }
 
 /** [sessione] cambia a ogni "Inizia": un ripasso nuovo; tornando da una scheda aperta in mezzo, si riprende da dove si era. */
@@ -446,6 +458,7 @@ private fun DomandaKanji(q: KanjiQuiz.Domanda, scelta: Int?, onRispondi: (Int) -
 @Composable
 private fun Fine(vm: KanjiRipassoViewModel, onBack: () -> Unit) {
     val altri = vm.altriDisponibili()
+    LaunchedEffect(Unit) { vm.preparaDomani() }
     Centro {
         if (vm.passi.isEmpty()) {
             Text("Niente da ripassare adesso", color = Pal.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -465,9 +478,16 @@ private fun Fine(vm: KanjiRipassoViewModel, onBack: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Text("Quelli sbagliati tornano tra pochi minuti, gli altri nei prossimi giorni.", color = Pal.Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
         }
+        if (vm.saltati > 0) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "${vm.saltati} kanji nuovi rimandati: Claude non ha potuto preparare la scheda (serve internet e la chiave API).",
+                color = Pal.Yellow, fontSize = 13.sp, textAlign = TextAlign.Center,
+            )
+        }
         Spacer(Modifier.height(24.dp))
         if (altri) {
-            OutlinedButton(onClick = { vm.ancora() }, shape = RoundedCornerShape(14.dp)) { Text("Altri 5 nuovi", color = Pal.Text) }
+            OutlinedButton(onClick = { vm.ancora() }, shape = RoundedCornerShape(14.dp)) { Text("Altri ${vm.quantiAlGiorno()} nuovi", color = Pal.Text) }
             Spacer(Modifier.height(10.dp))
         }
         Button(

@@ -62,6 +62,7 @@ fun ImpostazioniScreen(onControlloVoce: () -> Unit) {
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     val voceMisaki = remember { Settings.misakiVoceNome(ctx) }
+    var kanjiAlGiorno by remember { mutableStateOf(Settings.kanjiAlGiorno(ctx)) }
 
     Column(
         Modifier
@@ -180,6 +181,33 @@ fun ImpostazioniScreen(onControlloVoce: () -> Unit) {
                         },
                         colors = SwitchDefaults.colors(checkedTrackColor = Pal.Accent, checkedThumbColor = Pal.Bg),
                     )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            SectionLabel("Kanji")
+            Card {
+                Text("Kanji nuovi al giorno", color = Pal.Text, fontSize = 15.sp)
+                Text(
+                    "Più nuovi vuol dire anche più ripassi nei giorni dopo: con 10 sono circa 20-25 minuti al giorno.",
+                    color = Pal.Muted, fontSize = 12.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(5, 10, 15).forEach { n ->
+                        FilterChip(
+                            selected = kanjiAlGiorno == n,
+                            onClick = {
+                                kanjiAlGiorno = n
+                                Settings.setKanjiAlGiorno(ctx, n)
+                            },
+                            label = { Text("$n") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Pal.AccentSoft,
+                                selectedLabelColor = Pal.Text,
+                                labelColor = Pal.Muted,
+                            ),
+                        )
+                    }
                 }
             }
 

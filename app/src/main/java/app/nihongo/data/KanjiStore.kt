@@ -15,14 +15,18 @@ import java.io.File
 import java.time.ZoneId
 
 /**
- * I kanji di Giuseppe: i 120 pratici (da assets), le schede dei kanji degli episodi preparate da Claude
- * (files/kanji_schede.json) e i progressi del ripasso dilazionato (files/kanji.json).
+ * I kanji di Giuseppe: i 120 pratici e gli altri 2016 jōyō (da assets), le schede italiane preparate da Claude
+ * per i jōyō e per i kanji degli episodi (files/kanji_schede.json) e i progressi del ripasso dilazionato
+ * (files/kanji.json).
  * Si usa dal thread principale (le schede di Claude si salvano anche da un altro thread, per questo
  * quelle funzioni sono sincronizzate); [versione] cambia a ogni modifica, cosi' le schermate si ridisegnano.
  */
 object KanjiStore {
-    /** Nuovi kanji al giorno: 120 pratici in poco meno di un mese, prima del viaggio di marzo. */
-    const val NUOVI_AL_GIORNO = 5
+    /** Nuovi kanji al giorno (Impostazioni; scelta di Giuseppe: 10, circa 900 prima del viaggio di marzo). */
+    fun nuoviAlGiorno(ctx: Context): Int = Settings.kanjiAlGiorno(ctx).coerceIn(1, 50)
+
+    /** Dai kanji degli episodi entrano per primi (dopo i pratici) quelli sentiti almeno tante volte. */
+    private const val MIN_VOLTE_EPISODI = 3
 
     private var dati: KanjiData? = null
     private val stati = HashMap<String, KanjiSrs.Stato>()
@@ -47,7 +51,8 @@ object KanjiStore {
         val a = ctx.applicationContext.assets
         val p = a.open("kanji/pratici.tsv").bufferedReader(Charsets.UTF_8).use { it.readText() }
         val c = a.open("kanji/cartelli.tsv").bufferedReader(Charsets.UTF_8).use { it.readText() }
-        return KanjiData.parse(p, c).also { dati = it }
+        val j = a.open("kanji/joyo.tsv").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        return KanjiData.parse(p, c, j).also { dati = it }
     }
 
     private fun file(ctx: Context) = File(ctx.filesDir, "kanji.json")
@@ -148,6 +153,7 @@ object KanjiStore {
             .put("parti", c.parti)
             .put("trucco", c.trucco)
             .put("nota", c.nota)
+            .put("gruppo", c.gruppo)
     }
 
     fun schedaDaJson(kanji: String, o: JSONObject): KanjiCard? {
@@ -167,7 +173,7 @@ object KanjiStore {
             }
         }
         return KanjiCard(kanji, significato, lista("on"), lista("kun"), parole,
-            o.optString("parti").trim(), o.optString("trucco").trim(), o.optString("nota").trim(), "")
+            o.optString("parti").trim(), o.optString("trucco").trim(), o.optString("nota").trim(), o.optString("gruppo").trim())
     }
 
     // --- Progressi ---
@@ -218,8 +224,8 @@ object KanjiStore {
         salva(ctx)
     }
 
-    /** Altri nuovi oltre ai 5 di oggi (tasto "Altri 5 nuovi"). */
-    fun altriNuovi(ctx: Context, quanti: Int = NUOVI_AL_GIORNO) {
+    /** Altri nuovi oltre a quelli di oggi (tasto "Altri N nuovi"). */
+    fun altriNuovi(ctx: Context, quanti: Int = nuoviAlGiorno(ctx)) {
         carica(ctx)
         allineaGiorno()
         nuoviExtra += quanti
@@ -234,24 +240,36 @@ object KanjiStore {
     fun nuoviConcessi(ctx: Context): Int {
         carica(ctx)
         allineaGiorno()
-        return (NUOVI_AL_GIORNO + nuoviExtra - nuoviFatti).coerceAtLeast(0)
+        return (nuoviAlGiorno(ctx) + nuoviExtra - nuoviFatti).coerceAtLeast(0)
     }
 
     /**
-     * I prossimi nuovi da presentare: i pratici nell'ordine dei gruppi; finiti quelli,
-     * i piu' frequenti degli episodi (solo se la scheda e' gia' pronta: le prepara il ripasso).
+     * I prossimi nuovi da presentare (scelta di Giuseppe: prima i pratici, poi quelli dei suoi episodi):
+     * 1) i 120 pratici nell'ordine dei gruppi; 2) i kanji sentiti almeno 3 volte negli episodi, dal piu' frequente;
+     * 3) gli altri jōyō in ordine di frequenza. Le schede che mancano le prepara Claude (il ripasso, o in anticipo).
      */
     fun prossimiNuovi(ctx: Context, quanti: Int): List<String> {
         carica(ctx)
         if (quanti <= 0) return emptyList()
-        val out = dati(ctx).inOrdine().map { it.kanji }.filter { !stati.containsKey(it) }.take(quanti).toMutableList()
-        if (out.size < quanti) {
-            for (k in kanjiDegliEpisodi(ctx, 60)) {
-                if (out.size >= quanti) break
-                if (!stati.containsKey(k) && k !in out) out.add(k)
+        val d = dati(ctx)
+        val out = LinkedHashSet<String>()
+        for (c in d.inOrdine()) {
+            if (out.size >= quanti) return out.toList()
+            if (!stati.containsKey(c.kanji)) out.add(c.kanji)
+        }
+        val cont = conteggio
+        if (cont != null) {
+            for (k in kanjiDegliEpisodi(ctx, 300)) {
+                if (out.size >= quanti) return out.toList()
+                if (cont.conta(k) < MIN_VOLTE_EPISODI) break
+                if (!stati.containsKey(k)) out.add(k)
             }
         }
-        return out
+        for (k in d.ordine()) {
+            if (out.size >= quanti) break
+            if (!stati.containsKey(k)) out.add(k)
+        }
+        return out.toList()
     }
 
     fun praticiFiniti(ctx: Context): Boolean = dati(ctx).inOrdine().all { stati.containsKey(it.kanji) }

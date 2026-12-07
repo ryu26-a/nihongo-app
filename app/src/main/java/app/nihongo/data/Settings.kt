@@ -34,6 +34,10 @@ object Settings {
     fun playerVelocita(ctx: Context) = prefs(ctx).getFloat("player_velocita", 1f)
     fun setPlayerVelocita(ctx: Context, v: Float) = prefs(ctx).edit().putFloat("player_velocita", v).apply()
 
+    /** Kanji nuovi al giorno nel ripasso (scelta di Giuseppe: 10; si cambia nelle Impostazioni). */
+    fun kanjiAlGiorno(ctx: Context) = prefs(ctx).getInt("kanji_al_giorno", 10)
+    fun setKanjiAlGiorno(ctx: Context, v: Int) = prefs(ctx).edit().putInt("kanji_al_giorno", v).apply()
+
     /** Interrogazione a voce: in basso "Tieni premuto e rispondi" e Misaki legge da sola le sue risposte. */
     fun modoVoce(ctx: Context) = prefs(ctx).getBoolean("modo_voce", false)
     fun setModoVoce(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("modo_voce", v).apply()

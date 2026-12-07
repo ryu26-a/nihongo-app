@@ -1,5 +1,6 @@
 import app.nihongo.core.Cue;
 import app.nihongo.core.JapaneseText;
+import app.nihongo.core.KanjiBase;
 import app.nihongo.core.KanjiCard;
 import app.nihongo.core.KanjiCount;
 import app.nihongo.core.KanjiData;
@@ -255,6 +256,42 @@ public class CoreTest {
         eq(d.cartello("出口").dove, "in una stazione", "Cartelli: dove sta 出口");
         check(d.cartelliCon("口").size() >= 6, "Cartelli: quelli con 口");
         check(d.cartelliCon("父").isEmpty(), "Cartelli: nessuno con 父");
+
+        // tutti i jōyō: i 120 pratici in testa, poi i 2016 del dizionario per frequenza
+        String joyo = new String(Files.readAllBytes(new File(dir, "joyo.tsv").toPath()), "UTF-8");
+        KanjiData dj = KanjiData.parse(pratici, cartelli, joyo);
+        eq(dj.totale(), 2136, "Jōyō: 2136 in tutto");
+        eq(dj.gruppi.size(), 16, "Jōyō: 8 gruppi pratici + 8 jōyō");
+        eq(dj.ordine().get(0), "入", "Jōyō: si parte dai pratici");
+        eq(dj.ordine().get(120), "国", "Jōyō: dopo i pratici il piu' frequente");
+        eq(new HashSet<String>(dj.ordine()).size(), 2136, "Jōyō: nessun doppione");
+        check(dj.base("駅") == null && dj.scheda("駅") != null, "Jōyō: i pratici hanno la scheda, non la base");
+        KanjiBase kb = dj.base("本");
+        check(kb != null && kb.on.contains("ホン"), "Jōyō: 本 si legge ホン");
+        eq(dj.gruppoDi("本").id, "joyo1", "Jōyō: 本 nel primo gruppo");
+        eq(dj.gruppoDi("駅").id, "stazione", "Jōyō: 駅 resta nei pratici");
+        boolean ho = false;
+        for (KanjiCard.Parola w : kb.candidati) if (w.jp.equals("本") && w.lettura.equals("ほん")) ho = true;
+        check(ho, "Jōyō: tra le parole di 本 c'e' ほん (libro)");
+        int senzaParole = 0;
+        int prima = 0;
+        for (String k : dj.ordine()) {
+            KanjiBase b = dj.base(k);
+            if (b == null) continue;
+            check(!(b.on.isEmpty() && b.kun.isEmpty()), "Jōyō: letture di " + k);
+            check(!b.significatiEn.isEmpty(), "Jōyō: significato di " + k);
+            if (b.candidati.isEmpty()) senzaParole++;
+            for (KanjiCard.Parola w : b.candidati) {
+                check(w.jp.contains(k), "Jōyō: la parola " + w.jp + " contiene " + k);
+                check(!JapaneseText.hasKanji(w.lettura), "Jōyō: lettura in kana di " + w.jp);
+            }
+            if (b.frequenza > 0) {
+                check(b.frequenza >= prima, "Jōyō: ordine di frequenza (" + k + ")");
+                prima = b.frequenza;
+            }
+            check(dj.gruppoDi(k) != null && dj.gruppoDi(k).elenco.contains(k), "Jōyō: gruppo di " + k);
+        }
+        eq(senzaParole, 0, "Jōyō: tutti hanno parole d'esempio");
 
         // romaji
         eq(Romaji.daKana("エキ"), "eki", "Romaji: エキ");

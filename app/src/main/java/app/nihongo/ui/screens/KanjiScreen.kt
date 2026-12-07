@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.nihongo.ai.SchedaKanji
 import app.nihongo.core.KanjiData
 import app.nihongo.data.KanjiStore
 import app.nihongo.ui.Pal
@@ -44,7 +45,7 @@ import kotlinx.coroutines.withContext
 /** Quanti kanji si vedono in un gruppo chiuso (gli altri dietro "+N"). */
 private const val VISIBILI = 7
 
-/** La scheda Kanji: ripasso di oggi, kanji pratici a gruppi, kanji dei tuoi episodi. */
+/** La scheda Kanji: ripasso di oggi, i 120 pratici a gruppi, i kanji dei tuoi episodi, gli altri jōyō per frequenza. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun KanjiScreen(onApri: (String) -> Unit, onRipasso: () -> Unit) {
@@ -53,14 +54,17 @@ fun KanjiScreen(onApri: (String) -> Unit, onRipasso: () -> Unit) {
         KanjiStore.carica(ctx)
         val c = withContext(Dispatchers.IO) { KanjiStore.contaNegliEpisodi(ctx) }
         KanjiStore.impostaConteggio(c)
+        // le schede dei nuovi di oggi e di domani, in sottofondo: cosi' il ripasso parte subito
+        SchedaKanji.preparaInAnticipo(ctx, KanjiStore.prossimiNuovi(ctx, KanjiStore.nuoviConcessi(ctx) + KanjiStore.nuoviAlGiorno(ctx)))
     }
     @Suppress("UNUSED_VARIABLE") val v = KanjiStore.versione
     val dati = remember { KanjiStore.dati(ctx) }
-    val pratici = remember(dati) { dati.inOrdine().map { it.kanji } }
+    val tutti = remember(dati) { dati.ordine() }
     val daRipassare = KanjiStore.daRipassare(ctx).size
     val nuovi = KanjiStore.prossimiNuovi(ctx, KanjiStore.nuoviConcessi(ctx)).size
     val altriDisponibili = KanjiStore.prossimiNuovi(ctx, 1).isNotEmpty()
-    val imparati = KanjiStore.imparati(pratici)
+    val imparati = KanjiStore.imparati(tutti)
+    val alGiorno = KanjiStore.nuoviAlGiorno(ctx)
     var aperti by rememberSaveable { mutableStateOf("") }
 
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -103,25 +107,25 @@ fun KanjiScreen(onApri: (String) -> Unit, onRipasso: () -> Unit) {
                             },
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Pal.Surface2, contentColor = Pal.Text),
-                        ) { Text("Altri 5 nuovi") }
+                        ) { Text("Altri $alGiorno nuovi") }
                     }
                 }
             }
         }
 
-        // Kanji pratici imparati
+        // Kanji imparati (tutti i jōyō)
         item {
             Column(Modifier.padding(horizontal = 20.dp)) {
                 Row {
-                    Text("Kanji pratici imparati", color = Pal.TextSoft, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    Text("$imparati di ${pratici.size}", color = Pal.Muted, fontSize = 13.sp)
+                    Text("Kanji imparati", color = Pal.TextSoft, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text("$imparati di ${tutti.size}", color = Pal.Muted, fontSize = 13.sp)
                 }
                 Spacer(Modifier.height(6.dp))
                 Box(Modifier.fillMaxWidth().height(6.dp).background(Pal.Surface2, RoundedCornerShape(3.dp))) {
                     if (imparati > 0) {
                         Box(
                             Modifier
-                                .fillMaxWidth(imparati.toFloat() / pratici.size)
+                                .fillMaxWidth((imparati.toFloat() / tutti.size).coerceAtLeast(0.01f))
                                 .height(6.dp)
                                 .background(Pal.Green, RoundedCornerShape(3.dp))
                         )
@@ -131,7 +135,7 @@ fun KanjiScreen(onApri: (String) -> Unit, onRipasso: () -> Unit) {
         }
 
         // Gruppi dei pratici
-        items(dati.gruppi, key = { it.id }) { g ->
+        items(dati.gruppi.filter { it.pratico() }, key = { it.id }) { g ->
             val aperto = aperti.split(',').contains(g.id)
             Gruppo(g, aperto, onApri = onApri, onAltri = {
                 aperti = if (aperto) aperti.split(',').filter { it != g.id && it.isNotEmpty() }.joinToString(",")
@@ -150,8 +154,8 @@ fun KanjiScreen(onApri: (String) -> Unit, onRipasso: () -> Unit) {
                     if (!KanjiStore.praticiFiniti(ctx)) Text("dopo i pratici", color = Pal.Muted, fontSize = 12.sp)
                 }
                 Text(
-                    "I più frequenti nei sottotitoli che hai caricato. Entrano da soli nel ripasso dopo i pratici; " +
-                        "toccane uno per vederlo o aggiungerlo subito.",
+                    "I più frequenti nei sottotitoli che hai caricato. Dopo i 120 pratici arrivano prima questi, " +
+                        "poi gli altri jōyō in ordine di frequenza. Toccane uno per vederlo o aggiungerlo subito.",
                     color = Pal.Muted, fontSize = 12.sp, lineHeight = 17.sp,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -188,7 +192,29 @@ fun KanjiScreen(onApri: (String) -> Unit, onRipasso: () -> Unit) {
             }
         }
 
+        // Gli altri jōyō, a gruppi per frequenza
+        item {
+            Text(
+                "TUTTI I KANJI D'USO COMUNE (JŌYŌ), DAL PIÙ FREQUENTE",
+                color = Pal.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp),
+            )
+        }
+        items(dati.gruppi.filter { !it.pratico() }, key = { it.id }) { g ->
+            val aperto = aperti.split(',').contains(g.id)
+            Gruppo(g, aperto, onApri = onApri, onAltri = {
+                aperti = if (aperto) aperti.split(',').filter { it != g.id && it.isNotEmpty() }.joinToString(",")
+                else (aperti.split(',').filter { it.isNotEmpty() } + g.id).joinToString(",")
+            })
+        }
+
         item { Box(Modifier.padding(horizontal = 20.dp)) { LegendaKanji() } }
+        item {
+            Text(
+                "Letture e parole dei jōyō: KANJIDIC2 e JMdict (EDRDG), licenza CC BY-SA 4.0.",
+                color = Pal.Faint, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        }
         item { Spacer(Modifier.height(24.dp)) }
     }
 }
@@ -196,7 +222,7 @@ fun KanjiScreen(onApri: (String) -> Unit, onRipasso: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Gruppo(g: KanjiData.Gruppo, aperto: Boolean, onApri: (String) -> Unit, onAltri: () -> Unit) {
-    val kanji = g.kanji.map { it.kanji }
+    val kanji = g.elenco
     Riquadro {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(g.nome, color = Pal.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))

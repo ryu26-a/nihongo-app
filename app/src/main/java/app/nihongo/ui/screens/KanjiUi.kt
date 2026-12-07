@@ -133,8 +133,9 @@ fun KanjiDellaParola(parola: String, frase: String, onApri: (String) -> Unit) {
         Text("I KANJI DI QUESTA PAROLA", color = Pal.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         kanji.forEach { k ->
             val card = KanjiStore.scheda(ctx, k)
+            val base = dati.base(k)
             val et = KanjiStore.etichetta(k)
-            val gruppo = card?.let { c -> dati.gruppo(c.gruppo)?.nome }
+            val gruppo = dati.gruppoDi(k)?.nome
             val (_, coloreStato) = coloriKanji(et)
             Row(
                 Modifier
@@ -148,14 +149,19 @@ fun KanjiDellaParola(parola: String, frase: String, onApri: (String) -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (card != null) "${card.significato} · ${card.letturaBreve()}" else "scheda ancora da preparare",
+                        when {
+                            card != null -> "${card.significato} · ${card.letturaBreve()}"
+                            base != null -> listOfNotNull(base.on.firstOrNull(), base.kun.firstOrNull()?.let { KanjiCard.kunDaVedere(it) })
+                                .joinToString(" / ") + " · scheda da preparare"
+                            else -> "scheda ancora da preparare"
+                        },
                         color = Pal.Text, fontSize = 15.sp,
                     )
                     Text(
                         when (et) {
                             "imparato" -> "imparato" + (gruppo?.let { " · gruppo $it" } ?: "")
                             "ripasso" -> "in ripasso · prossimo ${quandoRipasso(KanjiStore.stato(k))}"
-                            else -> if (gruppo != null) "nuovo · arriverà con il gruppo $gruppo" else "non ancora nel tuo percorso"
+                            else -> if (gruppo != null) "nuovo · nel gruppo $gruppo" else "non ancora nel tuo percorso"
                         },
                         color = if (et == "nuovo") Pal.Muted else coloreStato, fontSize = 12.sp,
                     )

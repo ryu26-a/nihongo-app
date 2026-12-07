@@ -94,13 +94,13 @@ fun KanjiSchedaScreen(kanji: String, onBack: () -> Unit, onRiascolta: (String, L
     DisposableEffect(Unit) { onDispose { VoceMisaki.ferma() } }
 
     val c = card
-    val gruppo = c?.let { dati.gruppo(it.gruppo) }
+    val base = dati.base(kanji)
+    val gruppo = dati.gruppoDi(kanji)
     val titolo = gruppo?.nome ?: "Dai tuoi episodi"
-    val sottotitolo = when {
-        gruppo != null -> "kanji ${gruppo.kanji.indexOfFirst { it.kanji == kanji } + 1} di ${gruppo.kanji.size}"
-        conteggio != null && conteggio.conta(kanji) > 0 -> "×${conteggio.conta(kanji)} nei tuoi sottotitoli"
-        else -> ""
-    }
+    val sottotitolo = listOfNotNull(
+        gruppo?.let { "kanji ${it.elenco.indexOf(kanji) + 1} di ${it.elenco.size}" },
+        conteggio?.conta(kanji)?.takeIf { it > 0 }?.let { "×$it nei tuoi sottotitoli" },
+    ).joinToString(" · ")
     val stato = KanjiStore.stato(kanji)
     val etichetta = KanjiStore.etichetta(kanji)
 
@@ -146,10 +146,16 @@ fun KanjiSchedaScreen(kanji: String, onBack: () -> Unit, onRiascolta: (String, L
                             Text(c.nota, color = Pal.Faint, fontSize = 12.sp, lineHeight = 16.sp)
                         }
                     } else if (preparando) {
+                        if (base != null) {
+                            Lettura("lettura on", base.on.take(2))
+                            Spacer(Modifier.height(4.dp))
+                            Lettura("lettura kun", base.kun.take(2).map { KanjiCard.kunDaVedere(it) })
+                            Spacer(Modifier.height(10.dp))
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(16.dp), color = Pal.Accent, strokeWidth = 2.dp)
                             Spacer(Modifier.width(10.dp))
-                            Text("Claude prepara la scheda…", color = Pal.Muted, fontSize = 13.sp)
+                            Text("Claude prepara la scheda in italiano…", color = Pal.Muted, fontSize = 13.sp)
                         }
                     } else {
                         Text(errore ?: "Scheda non ancora pronta.", color = Pal.Yellow, fontSize = 13.sp, lineHeight = 18.sp)

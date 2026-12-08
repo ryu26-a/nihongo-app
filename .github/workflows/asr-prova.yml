@@ -109,13 +109,14 @@ jobs:
             java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp build/coretest:build/asr-java Valuta "$verita" out/$nome.tsv $nome
             echo
           }
-          # Battuta per battuta (unisci 300 ms, gruppi fino a 20 s) aveva dato CER 4,4% con 55 passate.
-          # Qui: quanto si puo' raggruppare (meno passate = piu' veloce) senza perdere precisione.
-          prova unisci800-g10   prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --unisci 800  --gruppo 10
-          prova unisci1500-g10  prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --unisci 1500 --gruppo 10
+          # Giro 2 (08/12): unisci 300/g10 → CER 4,4%, 55 passate; 800/g10 → 3,7%, 30; 1500/g10 → 2,7%, 14;
+          # 1500/g15 → 2,5%, 10 (piu' contesto = meno errori e meno passate), ma tempi larghi di ~2 s.
+          # Giro 3: stessi gruppi grandi con il testo tagliato nelle pause del parlato (SottotitoliAudio.allinea).
+          prova unisci1500-g12  prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --unisci 1500 --gruppo 12
           prova unisci1500-g15  prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --unisci 1500 --gruppo 15
-          prova vero-unisci800  prova/vero.wav - m/anime-q8_0.bin --unisci 800 --gruppo 10
-          prova unisci300-g10   prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --unisci 300  --gruppo 10
+          prova vero-unisci1500-g12 prova/vero.wav - m/anime-q8_0.bin --unisci 1500 --gruppo 12
+          echo "--- uscite grezze (per rifare i conti in locale) ---"
+          for f in out/*.tsv; do echo "### $f"; cat "$f"; done
           exit 0
 
       - name: Conserva i risultati

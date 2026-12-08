@@ -152,7 +152,8 @@ bool Trascrittore::trascrivi(const float * pcm, int n, const Opzioni & o,
 
     // 1. dove si parla
     whisper_vad_context_params vcp = whisper_vad_default_context_params();
-    vcp.n_threads = std::max(1, o.threads);
+    // il VAD fa un calcolo minuscolo ogni 32 ms di audio: con tanti thread si perde piu' tempo ad aspettarsi
+    vcp.n_threads = std::min(2, std::max(1, o.threads));
     vcp.use_gpu = false;
     whisper_vad_context * vctx = whisper_vad_init_from_file_with_params(vad_path.c_str(), vcp);
     if (!vctx) {

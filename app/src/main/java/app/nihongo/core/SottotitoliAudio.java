@@ -167,6 +167,101 @@ public final class SottotitoliAudio {
 
     /** Spezza una battuta lunga alle pause della frase; i tempi seguono il parlato (se il VAD l'ha sentito). */
     static void spezza(String testo, long a, long b, List<Voce> voci, List<Cue> out) {
+        // Un gruppo con piu' tratti di parlato: le pause del parlato e la punteggiatura del testo dicono dove
+        // finisce una battuta e comincia l'altra.
+        List<int[]> tagli = allinea(testo, voci);
+        if (!tagli.isEmpty()) {
+            int da = 0, primaVoce = 0;
+            for (int k = 0; k <= tagli.size(); k++) {
+                int fineTesto = k < tagli.size() ? tagli.get(k)[0] : testo.length();
+                int ultimaVoce = k < tagli.size() ? tagli.get(k)[1] : voci.size() - 1;
+                String parte = testo.substring(da, fineTesto).trim();
+                List<Voce> sue = voci.subList(primaVoce, ultimaVoce + 1);
+                if (!parte.isEmpty()) spezzaLunga(parte, sue.get(0).t0, sue.get(sue.size() - 1).t1, sue, out);
+                da = fineTesto;
+                primaVoce = ultimaVoce + 1;
+            }
+            return;
+        }
+        spezzaLunga(testo, a, b, voci, out);
+    }
+
+    private static final String FORTI = "。！？!?…♪";
+    private static final String DEBOLI = "、,";
+    private static final String CHIUSURE = "」』）)】";
+    /** Una virgola diventa un taglio solo se tutte e due le parti hanno almeno tanti caratteri. */
+    private static final int MIN_DEBOLE = 5;
+
+    /**
+     * Dove tagliare il testo di un gruppo perche' ogni pezzo stia sul suo tratto di parlato: per ogni pausa fra
+     * due tratti si stima, a proporzione della durata, in che punto del testo dovrebbe cadere, e si sceglie la
+     * punteggiatura piu' vicina (meglio una fine di frase che una virgola). Se non ce n'e' abbastanza vicina,
+     * in quella pausa non si taglia. Restituisce coppie {posizione nel testo, indice della pausa}.
+     */
+    static List<int[]> allinea(String testo, List<Voce> voci) {
+        List<int[]> out = new ArrayList<int[]>();
+        int n = testo.length(), k = voci.size();
+        if (k < 2 || n < 2) return out;
+        List<Integer> pos = new ArrayList<Integer>();
+        List<Boolean> forte = new ArrayList<Boolean>();
+        for (int i = 0; i < n; i++) {
+            char c = testo.charAt(i);
+            boolean f = FORTI.indexOf(c) >= 0;
+            if (!f && DEBOLI.indexOf(c) < 0) continue;
+            int j = i + 1;
+            while (j < n) {
+                char d = testo.charAt(j);
+                if (FORTI.indexOf(d) >= 0) f = true;
+                else if (DEBOLI.indexOf(d) < 0 && CHIUSURE.indexOf(d) < 0 && !Character.isWhitespace(d)) break;
+                j++;
+            }
+            if (j < n) {
+                pos.add(j);
+                forte.add(f);
+            }
+            i = j - 1;
+        }
+        if (pos.isEmpty()) return out;
+        long[] dur = new long[k];
+        long tot = 0;
+        for (int i = 0; i < k; i++) {
+            dur[i] = Math.max(1, voci.get(i).t1 - voci.get(i).t0);
+            tot += dur[i];
+        }
+        long prima = 0;
+        int ultimo = 0, libero = 0;
+        for (int g = 0; g + 1 < k; g++) {
+            prima += dur[g];
+            double atteso = (double) n * prima / tot;
+            double raggio = Math.max(2.0, 0.5 * n * Math.min(dur[g], dur[g + 1]) / tot);
+            int scelto = -1;
+            double costo = Double.MAX_VALUE;
+            for (int c = libero; c < pos.size(); c++) {
+                int p = pos.get(c);
+                if (p <= ultimo) continue;
+                double d = Math.abs(p - atteso);
+                if (d > raggio) {
+                    if (p > atteso) break;
+                    continue;
+                }
+                if (!forte.get(c) && (p - ultimo < MIN_DEBOLE || n - p < MIN_DEBOLE)) continue;
+                double cc = d * (forte.get(c) ? 1.0 : 1.6);
+                if (cc < costo) {
+                    costo = cc;
+                    scelto = c;
+                }
+            }
+            if (scelto >= 0) {
+                out.add(new int[]{pos.get(scelto), g});
+                ultimo = pos.get(scelto);
+                libero = scelto + 1;
+            }
+        }
+        return out;
+    }
+
+    /** Una battuta troppo lunga (caratteri o durata) si spezza alle fini di frase, con i tempi dentro il parlato. */
+    static void spezzaLunga(String testo, long a, long b, List<Voce> voci, List<Cue> out) {
         if (testo.length() <= MAX_CARATTERI && b - a <= MAX_DURATA) {
             out.add(new Cue(a, b, testo));
             return;

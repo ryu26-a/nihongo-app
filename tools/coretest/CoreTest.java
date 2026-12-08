@@ -306,6 +306,45 @@ public class CoreTest {
         c = SottotitoliAudio.costruisci(segs, voci, 0);
         eq(c.size(), 1, "ASR: doppione unito");
 
+        // un gruppo di tre battute ascoltato in una volta: i tagli vanno nelle pause del parlato
+        segs.clear();
+        voci.clear();
+        segs.add(seg(4300, 12600, "駅で友達と待ち合わせなの。どこに行くの?新宿で映画を観て、それから買い物。"));
+        voci.add(voce(4300, 6800));     // 駅で友達と待ち合わせなの
+        voci.add(voce(7600, 8400));     // どこに行くの
+        voci.add(voce(9600, 12600));    // 新宿で映画を観て、それから買い物
+        c = SottotitoliAudio.costruisci(segs, voci, 0);
+        eq(c.size(), 3, "ASR gruppo: tre battute");
+        eq(c.get(0).text, "駅で友達と待ち合わせなの。", "ASR gruppo: prima battuta");
+        eq(c.get(1).text, "どこに行くの?", "ASR gruppo: seconda battuta");
+        eq(c.get(2).text, "新宿で映画を観て、それから買い物。", "ASR gruppo: la virgola dentro un tratto non taglia");
+        eq(c.get(1).start, 7600 - 120L, "ASR gruppo: la seconda comincia con la sua voce");
+        eq(c.get(2).start, 9600 - 120L, "ASR gruppo: la terza comincia con la sua voce");
+        check(c.get(0).end <= 7600, "ASR gruppo: la prima finisce prima della seconda voce (" + c.get(0).end + ")");
+        // due tratti separati solo da una virgola
+        segs.clear();
+        voci.clear();
+        segs.add(seg(1200, 3100, "おはよう、今日は早いね"));
+        voci.add(voce(1200, 1900));
+        voci.add(voce(2300, 3100));
+        c = SottotitoliAudio.costruisci(segs, voci, 0);
+        eq(c.size(), 2, "ASR gruppo: virgola nella pausa = taglio");
+        eq(c.get(0).text, "おはよう、", "ASR gruppo: parte prima della virgola");
+        // senza punteggiatura non si inventano tagli
+        segs.clear();
+        segs.add(seg(1200, 3100, "おはよう今日は早いね"));
+        c = SottotitoliAudio.costruisci(segs, voci, 0);
+        eq(c.size(), 1, "ASR gruppo: senza punteggiatura una battuta sola");
+        // una virgola lontana dalla pausa non taglia (resta la fine di frase giusta)
+        segs.clear();
+        voci.clear();
+        segs.add(seg(0, 6000, "ありがとう、本当に助かった。また明日ね。"));
+        voci.add(voce(0, 3400));        // ありがとう、本当に助かった
+        voci.add(voce(4000, 6000));     // また明日ね
+        c = SottotitoliAudio.costruisci(segs, voci, 0);
+        eq(c.size(), 2, "ASR gruppo: due battute");
+        eq(c.get(0).text, "ありがとう、本当に助かった。", "ASR gruppo: taglio alla fine di frase, non alla virgola");
+
         // pezzi d'episodio uniti: in ordine, senza sovrapposizioni al bordo
         List<List<Cue>> pezzi = new ArrayList<List<Cue>>();
         pezzi.add(Arrays.asList(new Cue(1000, 2000, "a"), new Cue(239000, 240300, "b")));

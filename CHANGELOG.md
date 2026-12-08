@@ -1,5 +1,12 @@
 # Versioni
 
+## 0.2 (08/12/2026 · microfono: tocca per parlare, ritocca per inviare)
+
+- In Sensei e in Classe il microfono ora si usa anche **con due tocchi**: tocca, parla con calma quanto vuoi, tocca di
+  nuovo per inviare (il tasto mostra il quadrato). Tenerlo premuto e lasciare funziona come prima.
+- **Più tempo per parlare**: il turno resta aperto anche se fai pause lunghe per pensare, fino a 3 minuti; si chiude da
+  solo solo dopo circa mezzo minuto di silenzio. Mentre ascolta c'è «Annulla» per buttare via il turno.
+
 ## 0.2 (08/12/2026 · In classe con Misaki professoressa)
 
 - Nuova scheda **Classe**: Misaki fa la **professoressa**, con lezioni vere. Spiega in italiano con esempi giapponesi,

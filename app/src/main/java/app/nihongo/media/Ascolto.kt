@@ -20,8 +20,9 @@ import app.nihongo.ai.Parlato
  * se il predefinito del telefono fosse un altro servizio, Google si chiede per nome.
  *
  * Per sentire meglio chi sta imparando:
- * - finche' il dito resta giu' si continua ad ascoltare: se Google chiude da solo a una pausa (lo fa, anche quando
- *   gli si chiede di aspettare), si riparte subito e alla fine i pezzi si mettono in fila;
+ * - il turno resta aperto finche' non lo chiude Giuseppe (dito alzato, oppure secondo tocco se ha solo toccato il
+ *   tasto): se Google chiude da solo a una pausa (lo fa, anche quando gli si chiede di aspettare), si riparte subito e
+ *   alla fine i pezzi si mettono in fila. Si chiude da solo dopo 3 minuti o dopo circa mezzo minuto di silenzio;
  * - lasciato il dito, si ascolta ancora un attimo, per non tagliare l'ultima parola;
  * - si chiedono piu' trascrizioni possibili e si suggeriscono al riconoscitore le frasi appena dette da Misaki
  *   (Android 13+): una risposta che le riprende viene capita meglio anche con l'accento italiano.
@@ -48,6 +49,9 @@ class Ascoltatore(
     private var inCorso = false
     private var pronto = false
     private var giri = 0
+    /** Giri di fila senza parole: tanti di seguito vogliono dire che ha finito (o si e' dimenticato il tasto). */
+    private var vuoti = 0
+    private var inizioMs = 0L
     /** Le trascrizioni di ogni giro d'ascolto (si riparte a ogni pausa finche' il dito resta giu'). */
     private val pezzi = mutableListOf<List<String>>()
     private var suggerimenti = arrayListOf<String>()
@@ -66,6 +70,8 @@ class Ascoltatore(
         chiudi()
         pezzi.clear()
         giri = 0
+        vuoti = 0
+        inizioMs = System.currentTimeMillis()
         pronto = false
         tenuto = true
         inCorso = true
@@ -109,9 +115,10 @@ class Ascoltatore(
                 if (rec !== r) return
                 chiudi()
                 val nienteSentito = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                if (nienteSentito) vuoti++
                 when {
-                    // il dito e' ancora giu': una pausa non e' la fine, si torna ad ascoltare
-                    tenuto && nienteSentito && giri < MAX_GIRI -> avvia()
+                    // il turno e' ancora aperto: una pausa non e' la fine, si torna ad ascoltare
+                    tenuto && nienteSentito && ancora() -> avvia()
                     pezzi.isNotEmpty() -> consegna()
                     else -> termina(VoceCheck.nomeErrore(error))
                 }
@@ -122,8 +129,13 @@ class Ascoltatore(
                 val tutte = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                     .filter { it.isNotBlank() }
                 chiudi()
-                if (tutte.isNotEmpty()) pezzi.add(tutte)
-                if (tenuto && giri < MAX_GIRI) {
+                if (tutte.isNotEmpty()) {
+                    pezzi.add(tutte)
+                    vuoti = 0
+                } else {
+                    vuoti++
+                }
+                if (tenuto && ancora()) {
                     onParziale(Parlato.unisciGiri(pezzi).firstOrNull().orEmpty())
                     avvia()
                 } else {
@@ -148,7 +160,11 @@ class Ascoltatore(
         }
     }
 
-    /** Il dito si e' alzato: ancora un attimo d'ascolto (l'ultima parola), poi arriva quello che ha capito. */
+    /** Si puo' riaprire l'ascolto dopo una pausa? No dopo troppi giri, troppo silenzio o troppo tempo. */
+    private fun ancora(): Boolean =
+        giri < MAX_GIRI && vuoti < MAX_VUOTI && System.currentTimeMillis() - inizioMs < MAX_DURATA_MS
+
+    /** Il turno e' finito (dito alzato o secondo tocco): ancora un attimo d'ascolto (l'ultima parola), poi il risultato. */
     fun finisci() {
         tenuto = false
         if (!inCorso) return
@@ -224,8 +240,12 @@ class Ascoltatore(
         const val GIAPPONESE = "ja-JP"
         const val ITALIANO = "it-IT"
 
-        /** Ripartenze massime in un solo ascolto (una ogni pausa lunga). */
-        private const val MAX_GIRI = 8
+        /** Ripartenze massime in un solo turno (una ogni pausa lunga). */
+        private const val MAX_GIRI = 40
+        /** Giri di fila senza parole prima di chiudere da soli (ognuno dura qualche secondo di silenzio). */
+        private const val MAX_VUOTI = 4
+        /** Un turno non dura piu' di 3 minuti. */
+        private const val MAX_DURATA_MS = 3 * 60 * 1000L
         /** Dopo aver alzato il dito si ascolta ancora un attimo. */
         private const val CODA_MS = 450L
 

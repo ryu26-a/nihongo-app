@@ -494,6 +494,8 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
 
     // --- Voce: due microfoni, italiano e giapponese ---
     var registrando by remember { mutableStateOf(false) }
+    /** Turno aperto con un tocco: resta aperto finche' non si tocca di nuovo un microfono. */
+    var aperto by remember { mutableStateOf(false) }
     var linguaAscolto by remember { mutableStateOf(Ascoltatore.GIAPPONESE) }
     var prontoAscolto by remember { mutableStateOf(false) }
     var parziale by remember { mutableStateOf("") }
@@ -508,6 +510,7 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
             onLivello = { livello = it },
             onFine = { trascrizioni, errore ->
                 registrando = false
+                aperto = false
                 prontoAscolto = false
                 parziale = ""
                 if (trascrizioni.isNotEmpty()) {
@@ -545,16 +548,36 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
         return true
     }
 
-    fun fineAscolto(durataMs: Long) {
-        if (durataMs < 400) {
-            ascoltatore.annulla()
-            registrando = false
-            prontoAscolto = false
-            parziale = ""
-            avvisoVoce = "Tieni premuto mentre parli, poi lascia il dito."
-        } else {
-            ascoltatore.finisci()
+    /**
+     * Dito giu' su un microfono. Se un turno e' gia' aperto (era bastato un tocco), questo tocco lo chiude e la frase
+     * parte; altrimenti comincia l'ascolto nella lingua del tasto. True se e' cominciato un ascolto.
+     */
+    fun premuto(lingua: String): Boolean {
+        if (registrando) {
+            if (aperto) {
+                aperto = false
+                ascoltatore.finisci()
+            }
+            return false
         }
+        return inizioAscolto(lingua)
+    }
+
+    /** Dito su: dopo un tocco il turno resta aperto; dopo averlo tenuto premuto, si invia. */
+    fun rilasciato(durataMs: Long) {
+        when {
+            !registrando -> aperto = false // l'ascolto e' gia' finito da solo
+            durataMs < 400 -> aperto = true
+            else -> ascoltatore.finisci()
+        }
+    }
+
+    fun annullaAscolto() {
+        ascoltatore.annulla()
+        registrando = false
+        aperto = false
+        prontoAscolto = false
+        parziale = ""
     }
 
     LaunchedEffect(prontoAscolto) {
@@ -678,8 +701,9 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
                     ) { Text("Inizia la lezione", fontWeight = FontWeight.SemiBold) }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        if (voce) "Misaki legge ad alta voce (si spegne con l'altoparlante in alto). Puoi interromperla quando vuoi."
-                        else "Puoi interromperla quando vuoi, scrivendo o parlando.",
+                        (if (voce) "Misaki legge ad alta voce (si spegne con l'altoparlante in alto). " else "") +
+                            "Puoi interromperla quando vuoi, scrivendo o parlando: tocca IT o 日本, parla con calma e " +
+                            "tocca di nuovo per inviare (oppure tieni premuto e lascia).",
                         color = Pal.Faint, fontSize = 12.sp, lineHeight = 17.sp,
                     )
                 }
@@ -762,14 +786,21 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
                     .background(Pal.Nav)
                     .padding(start = 18.dp, end = 18.dp, top = 10.dp),
             ) {
-                Text(
-                    when {
-                        !prontoAscolto -> "Un attimo…"
-                        linguaAscolto == Ascoltatore.ITALIANO -> "Misaki ti ascolta in italiano: parla pure"
-                        else -> "Misaki ti ascolta in giapponese: parla pure, anche con calma"
-                    },
-                    color = Pal.Text, fontSize = 14.sp,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when {
+                            !prontoAscolto -> "Un attimo…"
+                            linguaAscolto == Ascoltatore.ITALIANO && aperto ->
+                                "Misaki ti ascolta in italiano: parla con calma, poi tocca di nuovo il microfono"
+                            linguaAscolto == Ascoltatore.ITALIANO -> "Misaki ti ascolta in italiano: parla pure"
+                            aperto -> "Misaki ti ascolta in giapponese: parla con calma, poi tocca di nuovo il microfono"
+                            else -> "Misaki ti ascolta in giapponese: parla pure, anche con calma"
+                        },
+                        color = Pal.Text, fontSize = 14.sp, lineHeight = 19.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { annullaAscolto() }) { Text("Annulla", color = Pal.Muted, fontSize = 13.sp) }
+                }
                 Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).background(Pal.Surface2, RoundedCornerShape(2.dp))) {
                     Box(
                         Modifier
@@ -824,8 +855,9 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
                 etichetta = "IT",
                 abilitato = aperta && !vm.busy,
                 inUso = registrando && linguaAscolto == Ascoltatore.ITALIANO,
-                onInizio = { inizioAscolto(Ascoltatore.ITALIANO) },
-                onFine = { fineAscolto(it) },
+                aperto = aperto,
+                onPremuto = { premuto(Ascoltatore.ITALIANO) },
+                onRilasciato = { rilasciato(it) },
             )
             Spacer(Modifier.width(8.dp))
             OutlinedTextField(
@@ -857,8 +889,9 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
                 etichetta = "日本",
                 abilitato = aperta && !vm.busy,
                 inUso = registrando && linguaAscolto == Ascoltatore.GIAPPONESE,
-                onInizio = { inizioAscolto(Ascoltatore.GIAPPONESE) },
-                onFine = { fineAscolto(it) },
+                aperto = aperto,
+                onPremuto = { premuto(Ascoltatore.GIAPPONESE) },
+                onRilasciato = { rilasciato(it) },
             )
         }
     }
@@ -927,18 +960,22 @@ private fun Lampo(testo: String, abilitato: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** Tasto da tenere premuto mentre si parla, con la lingua scritta sotto il microfono. */
+/**
+ * Microfono con la lingua scritta sotto: un tocco apre il turno e un altro tocco lo chiude e invia; oppure lo si tiene
+ * premuto mentre si parla e si lascia per inviare.
+ */
 @Composable
 private fun TastoMicrofono(
     etichetta: String,
     abilitato: Boolean,
     inUso: Boolean,
-    onInizio: () -> Boolean,
-    onFine: (Long) -> Unit,
+    aperto: Boolean,
+    onPremuto: () -> Boolean,
+    onRilasciato: (Long) -> Unit,
 ) {
     // il gesto resta lo stesso finche' non cambia "abilitato": le azioni si leggono sempre aggiornate
-    val inizioAggiornato by rememberUpdatedState(onInizio)
-    val fineAggiornata by rememberUpdatedState(onFine)
+    val premutoAggiornato by rememberUpdatedState(onPremuto)
+    val rilasciatoAggiornato by rememberUpdatedState(onRilasciato)
     Box(
         Modifier
             .size(54.dp)
@@ -954,10 +991,10 @@ private fun TastoMicrofono(
             .pointerInput(abilitato) {
                 detectTapGestures(onPress = {
                     if (!abilitato) return@detectTapGestures
-                    if (!inizioAggiornato()) return@detectTapGestures
+                    if (!premutoAggiornato()) return@detectTapGestures
                     val inizio = System.currentTimeMillis()
                     tryAwaitRelease()
-                    fineAggiornata(System.currentTimeMillis() - inizio)
+                    rilasciatoAggiornato(System.currentTimeMillis() - inizio)
                 })
             },
         contentAlignment = Alignment.Center,
@@ -968,7 +1005,12 @@ private fun TastoMicrofono(
             else -> Pal.Faint
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Filled.Mic, contentDescription = "Tieni premuto e parla ($etichetta)", tint = colore, modifier = Modifier.size(20.dp))
+            Icon(
+                if (inUso && aperto) Icons.Filled.Stop else Icons.Filled.Mic,
+                contentDescription = if (inUso && aperto) "Tocca per inviare" else "Tocca e parla ($etichetta)",
+                tint = colore,
+                modifier = Modifier.size(20.dp),
+            )
             Text(etichetta, color = colore, fontSize = 10.sp, fontWeight = FontWeight.Bold, lineHeight = 11.sp)
         }
     }

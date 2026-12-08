@@ -219,6 +219,8 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
     // --- Interrogazione a voce ---
     var modoVoce by remember { mutableStateOf(Settings.modoVoce(ctx)) }
     var registrando by remember { mutableStateOf(false) }
+    /** Turno aperto con un tocco: resta aperto finche' non si tocca di nuovo il tasto. */
+    var aperto by remember { mutableStateOf(false) }
     var prontoAscolto by remember { mutableStateOf(false) }
     var parziale by remember { mutableStateOf("") }
     var livello by remember { mutableStateOf(0f) }
@@ -232,6 +234,7 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
             onLivello = { livello = it },
             onFine = { trascrizioni, errore ->
                 registrando = false
+                aperto = false
                 prontoAscolto = false
                 parziale = ""
                 if (trascrizioni.isNotEmpty()) {
@@ -264,9 +267,10 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
         if (prontoAscolto && registrando) vibra.performHapticFeedback(HapticFeedbackType.LongPress)
     }
 
-    fun annullaRegistrazione(avviso: String) {
+    fun annullaRegistrazione(avviso: String?) {
         ascoltatore.annulla()
         registrando = false
+        aperto = false
         prontoAscolto = false
         parziale = ""
         avvisoVoce = avviso
@@ -394,10 +398,18 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                     .background(Pal.Nav)
                     .padding(start = 18.dp, end = 18.dp, top = 10.dp),
             ) {
-                Text(
-                    if (prontoAscolto) "Misaki ti ascolta: parla pure, anche con calma" else "Un attimo…",
-                    color = Pal.Text, fontSize = 14.sp,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when {
+                            !prontoAscolto -> "Un attimo…"
+                            aperto -> "Misaki ti ascolta: parla con calma, poi tocca di nuovo il tasto"
+                            else -> "Misaki ti ascolta: parla pure, anche con calma"
+                        },
+                        color = Pal.Text, fontSize = 14.sp, lineHeight = 19.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { annullaRegistrazione(null) }) { Text("Annulla", color = Pal.Muted, fontSize = 13.sp) }
+                }
                 // quanto forte arriva la voce: se la barra resta bassa, avvicina il telefono
                 Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).background(Pal.Surface2, RoundedCornerShape(2.dp))) {
                     Box(
@@ -436,7 +448,12 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                     if (registrando) annullaRegistrazione("Ascolto annullato.")
                     modoVoce = !modoVoce
                     Settings.setModoVoce(ctx, modoVoce)
-                    avvisoVoce = if (modoVoce) "Tieni premuto il tasto mentre parli, poi lascia: Misaki ti legge le domande." else null
+                    avvisoVoce = if (modoVoce) {
+                        "Tocca il tasto e parla, poi toccalo di nuovo per inviare (oppure tienilo premuto e lascia). " +
+                            "Misaki ti legge le domande."
+                    } else {
+                        null
+                    }
                 },
             ) {
                 Icon(
@@ -463,6 +480,14 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                         .pointerInput(attivo) {
                             detectTapGestures(onPress = {
                                 if (!attivo) return@detectTapGestures
+                                if (registrando) {
+                                    // secondo tocco: il turno aperto si chiude e parte la risposta
+                                    if (aperto) {
+                                        aperto = false
+                                        ascoltatore.finisci()
+                                    }
+                                    return@detectTapGestures
+                                }
                                 if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) !=
                                     PackageManager.PERMISSION_GRANTED
                                 ) {
@@ -476,10 +501,12 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                                 val inizio = System.currentTimeMillis()
                                 avviaRegistrazione()
                                 tryAwaitRelease()
-                                if (System.currentTimeMillis() - inizio < 400) {
-                                    annullaRegistrazione("Tieni premuto mentre parli, poi lascia il dito.")
-                                } else {
-                                    ascoltatore.finisci()
+                                when {
+                                    !registrando -> aperto = false // l'ascolto e' gia' finito da solo
+                                    // un tocco: il turno resta aperto finche' non si tocca di nuovo
+                                    System.currentTimeMillis() - inizio < 400 -> aperto = true
+                                    // tenuto premuto: lasciando il dito si invia
+                                    else -> ascoltatore.finisci()
                                 }
                             })
                         },
@@ -487,7 +514,7 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            Icons.Filled.Mic,
+                            if (registrando && aperto) Icons.Filled.Stop else Icons.Filled.Mic,
                             contentDescription = null,
                             tint = when {
                                 registrando -> Pal.Accent
@@ -498,8 +525,9 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                         Spacer(Modifier.width(8.dp))
                         Text(
                             when {
+                                registrando && aperto -> "Tocca per inviare"
                                 registrando -> "Lascia per inviare"
-                                attivo -> "Tieni premuto e rispondi"
+                                attivo -> "Tocca e parla"
                                 else -> "Misaki sta scrivendo…"
                             },
                             color = when {

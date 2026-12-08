@@ -280,6 +280,11 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   kanji in studio (`KanjiStore.perClasse`). Lezione su un episodio: dalla scheda dell'episodio ("Lezione in classe su
   questo episodio", battute campionate) o dal player ("In classe", battute viste fin qui); le battute si salvano con la
   lezione. Dal foglio della parola nel player: "Spiegamela in classe" (lezione libera sulla battuta).
+- Microfono (08/12/2026, Giuseppe: "vorrei avere piu' tempo per parlare o aprire e chiudere la mia parte di dialogo
+  con lo stesso tasto"): in Sensei e in Classe un tocco breve (< 400 ms) apre il turno, un secondo tocco su un
+  microfono lo chiude e invia; tenuto premuto funziona come prima. `Ascoltatore` riapre l'ascolto a ogni pausa finche'
+  il turno e' aperto: fino a 40 giri, 3 minuti, o 4 giri di fila senza parole (circa mezzo minuto di silenzio).
+  Limite noto: nella riapertura dopo una pausa (meno di un secondo) qualche parola puo' perdersi.
 - Costi: il prompt della lezione resta identico finche' la lezione e' aperta (data e ora vanno nei messaggi
   dell'app) e `Claude.send(cache = true)` mette in cache prompt e conversazione: dal secondo turno si rilegge a un
   decimo del prezzo. Storia fino a 100 messaggi, risposte fino a 2000 token.

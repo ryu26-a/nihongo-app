@@ -8,6 +8,7 @@ import app.nihongo.core.KanjiQuiz;
 import app.nihongo.core.KanjiSrs;
 import app.nihongo.core.MkvReader;
 import app.nihongo.core.Progress;
+import app.nihongo.core.RapportoAsr;
 import app.nihongo.core.Ricampionatore;
 import app.nihongo.core.Romaji;
 import app.nihongo.core.SottotitoliAudio;
@@ -207,6 +208,7 @@ public class CoreTest {
 
         kanji(new File("app/src/main/assets/kanji"));
         sottotitoliDaAudio();
+        rapportoAsr();
 
         // --- Velocita' su un file grande (facoltativo) ---
         if (args.length > 1) {
@@ -233,6 +235,50 @@ public class CoreTest {
 
     static SottotitoliAudio.Voce voce(long a, long b) {
         return new SottotitoliAudio.Voce(a, b);
+    }
+
+    static void rapportoAsr() {
+        java.util.Map<String, Double> m = RapportoAsr.numeri(" audio_s=60.3 totale_ms=48512 encoder_ms=47100 rotto=x =3 passate=6 ");
+        eq(m.get("audio_s"), 60.3, "rapporto: audio_s");
+        eq(m.get("passate"), 6.0, "rapporto: passate");
+        check(!m.containsKey("rotto"), "rapporto: parte rovinata saltata");
+        eq(m.size(), 4, "rapporto: quattro numeri");
+        eq(RapportoAsr.numeri(null).size(), 0, "rapporto: null");
+        eq(RapportoAsr.tempo(8149), "8,1 s", "rapporto: secondi con la virgola");
+        eq(RapportoAsr.tempo(53200), "53,2 s", "rapporto: sotto il minuto");
+        eq(RapportoAsr.tempo(59990), "1 min 00 s", "rapporto: 59,99 s non diventa 60,0 s");
+        eq(RapportoAsr.tempo(332000), "5 min 32 s", "rapporto: minuti e secondi");
+        eq(RapportoAsr.tempo(3725000), "1 h 02 min", "rapporto: ore");
+        eq(RapportoAsr.tempo(-1), "?", "rapporto: tempo sconosciuto");
+        eq(RapportoAsr.calore(0), "nessuno", "rapporto: calore 0");
+        eq(RapportoAsr.calore(3), "forte", "rapporto: calore 3");
+        eq(RapportoAsr.calore(-1), "?", "rapporto: calore sconosciuto");
+        eq(RapportoAsr.ambiente(36.5f, 1, 0.712f), "36,5 °C, calore leggero, margine 0,71", "rapporto: ambiente completo");
+        eq(RapportoAsr.ambiente(Float.NaN, 0, Float.NaN), "calore nessuno", "rapporto: ambiente senza numeri");
+        eq(RapportoAsr.pezzo(2, 6, 240.2, 332000, "audio_s=240.2 totale_ms=331900 encoder_ms=323800 decoder_ms=8100 passate=41 segmenti=40 voci=95"),
+            "2/6 · audio 240 s · 41 passate in 5 min 32 s · 8,1 s a passata (encoder 7,9 s)", "rapporto: riga del pezzo");
+        eq(RapportoAsr.pezzo(1, 1, 3.0, 900, "audio_s=3.0 passate=1"), "1/1 · audio 3 s · 1 passata in 0,9 s · 0,9 s a passata",
+            "rapporto: una passata, senza encoder");
+        eq(RapportoAsr.pezzo(1, 1, 5.0, 300, ""), "1/1 · audio 5 s · 0 passate in 0,3 s", "rapporto: nessuna passata");
+        String reg = "whisper_init_from_file_with_params_no_state: loading model from 'vecchio'\n"
+            + "whisper_model_load: type          = 4 (medium)\n"
+            + "whisper_vad_init_from_file_with_params: loading VAD model from 'vad'\n"
+            + "whisper_init_from_file_with_params_no_state: loading model from 'nuovo'\n"
+            + "whisper_init_with_params_no_state: flash attn = 1\n"
+            + "whisper_model_load: ftype         = 7\n"
+            + "whisper_model_load: type          = 5 (large v3)\n"
+            + "whisper_model_load:   CPU_REPACK total size =   650.00 MB\n"
+            + "whisper_model_load:          CPU total size =   168.30 MB\n"
+            + "whisper_model_load: model size    =  818.30 MB\n"
+            + "whisper_init_state: compute buffer (encode) =   85.80 MB\n";
+        String car = RapportoAsr.caricamento(reg, 20);
+        check(car.startsWith("whisper_init_with_params_no_state: flash attn = 1\n"), "rapporto: caricamento dall'ultimo modello");
+        check(car.contains("type          = 5 (large v3)") && !car.contains("medium"), "rapporto: tipo del modello nuovo");
+        check(car.contains("CPU_REPACK total size") && car.contains("model size") && car.contains("compute buffer (encode)"),
+            "rapporto: pesi riordinati, memoria");
+        check(!car.contains("ftype"), "rapporto: ftype non serve");
+        eq(RapportoAsr.caricamento(reg, 2).split("\n").length, 2, "rapporto: al massimo n righe");
+        eq(RapportoAsr.caricamento(null, 5), "", "rapporto: registro vuoto");
     }
 
     static void sottotitoliDaAudio() {

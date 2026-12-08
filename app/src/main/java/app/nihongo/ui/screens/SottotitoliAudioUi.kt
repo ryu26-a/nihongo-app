@@ -218,15 +218,20 @@ fun SezioneSottotitoliAudio(ep: Episodio, onApriImpostazioni: () -> Unit) {
                 TextButton(onClick = onApriImpostazioni) { Text("Dettagli nelle Impostazioni", color = Pal.Muted, fontSize = 12.sp) }
             }
             else -> {
+                // il rapporto (tempi, calore, motore) c'e' sia quando va bene sia quando no; resta anche dopo, in un file
+                val salvato = remember(ep.id, lavoro?.fase) { TrascrizioneService.rapportoSalvato(ctx, ep.id) }
+                val rapporto = if (mio && lavoro != null && lavoro.rapporto.isNotBlank()) lavoro.rapporto else salvato
                 if (mio && lavoro != null && lavoro.fase == TrascrizioneService.Fase.ERRORE) {
                     Text("Non è riuscito: ${lavoro.errore}", color = Pal.Red, fontSize = 13.sp, lineHeight = 18.sp)
-                    TextButton(onClick = { copia(ctx, lavoro.rapporto) }) {
-                        Text("Copia il rapporto (da incollare a Claude)", color = Pal.Muted, fontSize = 12.sp)
-                    }
                 } else if (mio && lavoro != null && lavoro.fase == TrascrizioneService.Fase.ANNULLATO) {
                     Text(lavoro.dettaglio, color = Pal.Muted, fontSize = 13.sp)
                 } else if (mio && lavoro != null && lavoro.fase == TrascrizioneService.Fase.FINITO) {
-                    Text("Fatto: ${lavoro.dettaglio}.", color = Pal.Green, fontSize = 13.sp)
+                    Text("Fatto: ${lavoro.dettaglio}.", color = Pal.Green, fontSize = 13.sp, lineHeight = 18.sp)
+                }
+                if (rapporto != null) {
+                    TextButton(onClick = { copia(ctx, rapporto) }) {
+                        Text("Copia il rapporto (da incollare a Claude)", color = Pal.Muted, fontSize = 12.sp)
+                    }
                 }
                 val riprende = TrascrizioneService.inSospeso(ctx, ep.id)
                 Button(

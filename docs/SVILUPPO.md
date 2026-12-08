@@ -221,14 +221,28 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   tradotta da Claude"`). Parte da sola alla fine della trascrizione (`Fase.TRADUZIONE`, solo se manca una traduzione e
   c'e' la chiave) e a mano dalla scheda dell'episodio ("Traduci in italiano con Claude", `LibreriaViewModel.traduci`).
   `TraduzioneTest` prova richiesta e lettura della risposta (org.json vero solo nei test).
-- Da verificare sul Pixel: la velocita' (sul runner di GitHub, un core x86, ~24 s a passata; sul Tensor G5 con i8mm
-  la stima e' 4-6 s a passata: con ~5 passate al minuto di dialogo, 10-15 minuti per un episodio), il calore, i codec
-  audio dei file veri (AC3/DTS potrebbero non avere un decoder).
+- Prima misura sul Pixel 10 Pro (08/12/2026, v0.2.25): "Nihongo - prova senza sottotitoli" (60 s, OpenJTalk, quasi
+  tutto parlato, ~6 gruppi da <= 12 s) → **53 s in tutto** (audio + modello + ascolto), 18 battute. Tolti qualche
+  secondo di audio e modello, sono **~7-8 s a passata**: piu' lenta della stima (4-6 s). Sul banco di prova di GitHub
+  l'encoder e' il 98-99% del tempo di ogni passata (giro 3: 224 s su 227). Per un episodio di 24 minuti (100-130
+  gruppi) la nuova stima e' **15-20 minuti**, di piu' se il telefono si scalda e rallenta. Da misurare su un episodio
+  vero, con il rapporto.
+- Rapporto (`TrascrizioneService.rapporto`, righe da `core/RapportoAsr`, test in CoreTest): si fa sempre (riuscito,
+  annullato, errore), sta in `Stato.rapporto` e in `files/asr/rapporti/<id>.txt`, si copia dalla scheda
+  dell'episodio. Dentro: telefono, core e thread, durata dell'audio, fasi (audio, modello, ascolto), batteria e
+  calore all'inizio e alla fine, **una riga per pezzo** (audio, passate, tempo, secondi a passata ed encoder, poi
+  temperatura della batteria, `PowerManager.currentThermalStatus` e `getThermalHeadroom`), traduzione (righe, tempo,
+  modello), motore (`whisper_print_system_info`) e righe del caricamento (CPU_REPACK = pesi riordinati per i8mm).
+  Il registro di whisper.cpp solo per gli errori. Il modello si chiude prima della traduzione.
+- Leve per la velocita', da decidere coi numeri del rapporto: gruppi da 15 s (giro 3: stessa CER 2,5%, 10 passate
+  invece di 12, ma battute meno precise: inizio -387 ms invece di -100, fine +700 invece di +424); thread (ora
+  core - 2, massimo 6: X4 + 5 A725 sul Tensor G5); audio_ctx gia' scartato (il modello si ripete e inventa).
+- Ancora da verificare: i codec audio dei file veri (AC3/DTS potrebbero non avere un decoder).
 
 ## Prossimi passi
 
-1. Misurare sul telefono i sottotitoli dall'audio (tempo per episodio, qualita' sugli anime veri) e regolare
-   raggruppamento e thread.
+1. Sottotitoli dall'audio su un episodio vero: tempo, calore e qualita' dal rapporto, poi regolare raggruppamento
+   e thread.
 2. Kanji: eventuali ritocchi dopo l'uso vero (velocita' dei nuovi, gruppi, trucchi).
 3. **Ripasso** con ripetizione dilazionata (flashcard dalle frasi salvate, voce originale dall'episodio).
 4. Possibili: traccia di sottotitoli interna agli .mp4 (tx3g), schermo intero orizzontale nel player.

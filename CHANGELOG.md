@@ -1,5 +1,14 @@
 # Versioni
 
+## 0.2 (08/12/2026 · tempi dei sottotitoli dall'audio)
+
+- Alla fine di «Genera i sottotitoli dall'audio» la scheda dice anche **quanto audio ha ascoltato e in quanto
+  tempo** (per esempio «1 min di audio in 53 s»); lo dice anche la notifica.
+- **«Copia il rapporto»** ora c'è anche quando va tutto bene (e se annulli), e resta nella scheda dell'episodio:
+  contiene i tempi di ogni pezzo, la temperatura della batteria e lo stato di calore del telefono pezzo per pezzo.
+  Incollato a Claude, serve a capire se il telefono rallenta scaldandosi e come regolare la trascrizione.
+- Il modello si chiude appena ha finito di ascoltare: durante la traduzione non occupa più memoria.
+
 ## 0.2 (08/12/2026 · traduzione in italiano con Claude)
 
 - Gli episodi che hanno i sottotitoli giapponesi ma nessuna traduzione (per esempio quelli generati dall'audio) ora

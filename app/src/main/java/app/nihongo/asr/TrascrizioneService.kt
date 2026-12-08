@@ -6,8 +6,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -21,10 +23,12 @@ import app.nihongo.R
 import app.nihongo.ai.TraduzioneEpisodio
 import app.nihongo.core.Cue
 import app.nihongo.core.JapaneseText
+import app.nihongo.core.RapportoAsr
 import app.nihongo.core.SottotitoliAudio
 import app.nihongo.core.TagliAudio
 import app.nihongo.data.Libreria
 import app.nihongo.data.SecureStore
+import app.nihongo.data.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -61,7 +65,7 @@ class TrascrizioneService : Service() {
         /** Stima del tempo che manca, -1 se non si sa ancora. */
         val restanteMs: Long = -1,
         val errore: String? = null,
-        /** Testo da copiare e mandare a Claude se qualcosa va storto. */
+        /** Testo da copiare e mandare a Claude: tempi, calore, motore (e l'errore, se c'e'). */
         val rapporto: String = "",
     ) {
         val inCorso: Boolean get() = fase == Fase.AUDIO || fase == Fase.MODELLO || fase == Fase.ASCOLTO || fase == Fase.TRADUZIONE
@@ -69,6 +73,29 @@ class TrascrizioneService : Service() {
 
     private class Annullato : Exception("annullato")
     private class Problema(messaggio: String) : Exception(messaggio)
+
+    /** Batteria e calore in un momento del lavoro (per capire se il telefono rallenta scaldandosi). */
+    private class Ambiente(val batteria: Int, val inCarica: Boolean, val gradi: Float, val calore: Int, val margine: Float) {
+        fun breve(): String = RapportoAsr.ambiente(gradi, calore, margine)
+        fun lungo(): String =
+            (if (batteria >= 0) "batteria $batteria%, " else "") + (if (inCarica) "in carica, " else "non in carica, ") + breve()
+    }
+
+    /** Tempi di un lavoro, per il rapporto. -1 = fase non fatta (o riusata da un lavoro interrotto). */
+    private class Misure {
+        var inizio: Ambiente? = null
+        var fine: Ambiente? = null
+        var audioMs = -1L
+        var modelloMs = -1L
+        var ascoltoMs = -1L
+        var totaleMs = -1L
+        var durataS = 0.0
+        var pezziPrima = 0
+        val pezzi = ArrayList<String>()
+        var traduzione = ""
+        var motore = ""
+        var caricamento = ""
+    }
 
     companion object {
         private const val CANALE = "sottotitoli"
@@ -115,7 +142,18 @@ class TrascrizioneService : Service() {
         fun dimentica(ctx: Context, id: String) {
             cartellaLavoro(ctx, id).deleteRecursively()
             fileAudio(ctx, id).delete()
+            fileRapporto(ctx, id).delete()
         }
+
+        private fun fileRapporto(ctx: Context, id: String) = File(ctx.filesDir, "asr/rapporti/$id.txt")
+
+        /** Il rapporto dell'ultima generazione di questo episodio (riuscita o no), se c'e'. */
+        fun rapportoSalvato(ctx: Context, id: String): String? =
+            try {
+                fileRapporto(ctx, id).takeIf { it.exists() }?.readText()?.ifBlank { null }
+            } catch (e: Exception) {
+                null
+            }
 
         fun threads(): Int = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 6)
     }
@@ -233,6 +271,7 @@ class TrascrizioneService : Service() {
             return
         }
         val inizio = SystemClock.elapsedRealtime()
+        val misure = Misure().apply { this.inizio = ambiente() }
         var descrizioneAudio = ""
         var pezzoInCorso = -1
         var s = Stato(id, ep.titolo, Fase.AUDIO, 0f, "Preparo l'audio…")
@@ -250,6 +289,7 @@ class TrascrizioneService : Service() {
             var pezzi = leggiPezzi(fPezzi)
             val campioniTot = pezzi.lastOrNull()?.second ?: 0L
             if (pezzi.isEmpty() || pcm.length() != campioniTot * 4) {
+                val inizioAudio = SystemClock.elapsedRealtime()
                 val audio = AudioEpisodio.decodifica(this, Uri.parse(ep.uri), ep.durataMs, pcm) { f ->
                     aggiorna(s.copy(progresso = 0.05f * f, dettaglio = "Preparo l'audio… ${(f * 100).toInt()}%").also { s = it })
                     !annullato
@@ -266,18 +306,24 @@ class TrascrizioneService : Service() {
                 scriviPezzi(fPezzi, pezzi, audio.descrizione)
                 // i pezzi gia' fatti valgono solo con gli stessi tagli: se l'audio e' stato rifatto, si rifanno
                 dir.listFiles { f -> f.name.startsWith("pezzo") }?.forEach { it.delete() }
+                misure.audioMs = SystemClock.elapsedRealtime() - inizioAudio
             } else {
                 descrizioneAudio = JSONObject(fPezzi.readText()).optString("audio")
             }
             if (annullato) throw Annullato()
             val totale = pezzi.last().second.toDouble()
+            misure.durataS = totale / AudioEpisodio.HZ
 
             // 2. modello (qualche secondo: sono centinaia di MB)
             s = s.copy(fase = Fase.MODELLO, progresso = 0.05f, dettaglio = "Carico il modello…")
             aggiorna(s, forza = true)
+            val inizioModello = SystemClock.elapsedRealtime()
             val h = WhisperNativo.apri(ModelloAsr.file(this).absolutePath, ModelloAsr.vad(this).absolutePath)
             if (h == 0L) throw Problema("Il modello non si apre: ${WhisperNativo.testo(WhisperNativo.erroreApertura())}")
             maniglia = h
+            misure.modelloMs = SystemClock.elapsedRealtime() - inizioModello
+            misure.motore = WhisperNativo.testo(WhisperNativo.info(h))
+            misure.caricamento = RapportoAsr.caricamento(WhisperNativo.testo(WhisperNativo.registro()), 12)
 
             // 3. un pezzo alla volta
             val maxCampioni = pezzi.maxOf { it.second - it.first }
@@ -287,9 +333,13 @@ class TrascrizioneService : Service() {
             var fattoOra = 0.0
             for ((k, p) in pezzi.withIndex()) {
                 val out = File(dir, "pezzo$k.tsv")
-                if (out.exists()) continue
+                if (out.exists()) {
+                    misure.pezziPrima++
+                    continue
+                }
                 if (annullato) throw Annullato()
                 pezzoInCorso = k
+                val inizioPezzo = SystemClock.elapsedRealtime()
                 val n = (p.second - p.first).toInt()
                 leggiCampioni(pcm, p.first, n, buf)
                 val guardia = scope.launch {
@@ -324,7 +374,15 @@ class TrascrizioneService : Service() {
                 tmp.writeBytes(risposta)
                 if (!tmp.renameTo(out)) throw Problema("Non riesco a salvare il pezzo ${k + 1}.")
                 fattoOra += n
+                val rigaMisure = String(risposta, Charsets.UTF_8).lineSequence().firstOrNull { it.startsWith("#") }?.substring(1) ?: ""
+                misure.pezzi += RapportoAsr.pezzo(
+                    k + 1, pezzi.size, n.toDouble() / AudioEpisodio.HZ, SystemClock.elapsedRealtime() - inizioPezzo, rigaMisure,
+                ) + " · " + ambiente().breve()
             }
+            misure.ascoltoMs = SystemClock.elapsedRealtime() - inizioAscolto
+            // il modello occupa centinaia di MB: si libera prima della traduzione
+            maniglia = 0L
+            WhisperNativo.chiudi(h)
 
             // 4. tutte le battute, nella libreria come i sottotitoli caricati da file
             val perPezzo = pezzi.mapIndexed { k, p ->
@@ -333,7 +391,9 @@ class TrascrizioneService : Service() {
             }
             val cues: List<Cue> = SottotitoliAudio.unisciPezzi(perPezzo)
             if (cues.isEmpty()) throw Problema("Non ho sentito parlare nessuno nell'audio ($descrizioneAudio).")
-            val minuti = (SystemClock.elapsedRealtime() - inizio) / 60000.0
+            misure.totaleMs = SystemClock.elapsedRealtime() - inizio
+            val audioDurata = durataBreve((misure.durataS * 1000).toLong())
+            val tempoFatto = durataBreve(misure.totaleMs)
             val giapponese = JapaneseText.kanaRatio(cues)
             val nota = buildString {
                 append("Sottotitoli generati dall'audio: qualche parola può essere sbagliata.")
@@ -346,39 +406,57 @@ class TrascrizioneService : Service() {
                 attuale.copy(
                     stato = "pronto",
                     subOrigine = "generati",
-                    subDettaglio = "${ModelloAsr.attuale.nome}, sul telefono, in ${durataBreve((minuti * 60000).toLong())}",
+                    subDettaglio = "${ModelloAsr.attuale.nome} sul telefono, $audioDurata di audio in $tempoFatto",
                     battute = cues.size,
                     nota = nota,
                 ),
             )
             dir.deleteRecursively()
             pcm.delete()
-            val fatto = "${cues.size} battute in ${durataBreve((minuti * 60000).toLong())}"
+            val fatto = "$audioDurata di audio in $tempoFatto, ${cues.size} battute"
 
             // 5. la traduzione in italiano, se il file non ne aveva una (la fa Claude: serve internet e la chiave)
             var traduzione = ""
             if (attuale.traduzione.isBlank() && !SecureStore.loadApiKey(this).isNullOrBlank()) {
                 s = s.copy(fase = Fase.TRADUZIONE, progresso = 0f, dettaglio = "Traduco in italiano con Claude…", restanteMs = -1)
                 aggiorna(s, forza = true)
+                val inizioTraduzione = SystemClock.elapsedRealtime()
                 traduzione = try {
-                    TraduzioneEpisodio.traduci(this, id) { f ->
+                    val righe = TraduzioneEpisodio.traduci(this, id) { f ->
                         if (annullato) throw Annullato()
                         aggiorna(s.copy(progresso = f, dettaglio = "Traduco in italiano con Claude… ${(f * 100).toInt()}%").also { s = it })
                     }
+                    misure.traduzione = "$righe battute in ${RapportoAsr.tempo(SystemClock.elapsedRealtime() - inizioTraduzione)} " +
+                        "(${Settings.senseiModel(this)})"
                     ", con la traduzione in italiano"
                 } catch (e: Annullato) {
+                    misure.traduzione = "annullata"
                     " (traduzione annullata: si fa dalla scheda dell'episodio)"
                 } catch (e: CancellationException) {
+                    misure.traduzione = "annullata"
                     " (traduzione annullata: si fa dalla scheda dell'episodio)"
                 } catch (e: Exception) {
+                    misure.traduzione = "non riuscita: ${e.message ?: e.javaClass.simpleName}"
                     " (traduzione non riuscita: ${e.message ?: "errore"}; si riprova dalla scheda dell'episodio)"
                 }
             }
-            s = s.copy(fase = Fase.FINITO, progresso = 1f, dettaglio = fatto + traduzione, restanteMs = -1)
+            misure.fine = ambiente()
+            val rapporto = rapporto(ep.titolo, descrizioneAudio, misure, "Esito: ${cues.size} battute in ${RapportoAsr.tempo(misure.totaleMs)}", false)
+            salvaRapporto(id, rapporto)
+            s = s.copy(fase = Fase.FINITO, progresso = 1f, dettaglio = fatto + traduzione, restanteMs = -1, rapporto = rapporto)
             stato.value = s
-            fine("Sottotitoli pronti", "«${ep.titolo}»: ${cues.size} battute$traduzione.")
+            fine("Sottotitoli pronti", "«${ep.titolo}»: ${cues.size} battute, $audioDurata di audio in $tempoFatto$traduzione.")
         } catch (e: Annullato) {
-            stato.value = s.copy(fase = Fase.ANNULLATO, dettaglio = "Annullato: i pezzi già fatti restano, la prossima volta riparte da lì.", restanteMs = -1)
+            // anche annullando si tiene il rapporto: se e' stato per la lentezza, i tempi dei pezzi fatti dicono perche'
+            misure.fine = ambiente()
+            misure.totaleMs = SystemClock.elapsedRealtime() - inizio
+            val dove = if (pezzoInCorso >= 0) " durante il pezzo ${pezzoInCorso + 1}" else ""
+            val rapporto = rapporto(ep.titolo, descrizioneAudio, misure, "Annullato dopo ${RapportoAsr.tempo(misure.totaleMs)}$dove", false)
+            salvaRapporto(id, rapporto)
+            stato.value = s.copy(
+                fase = Fase.ANNULLATO, dettaglio = "Annullato: i pezzi già fatti restano, la prossima volta riparte da lì.",
+                restanteMs = -1, rapporto = rapporto,
+            )
             getSystemService(NotificationManager::class.java)?.cancel(NOTIFICA)
         } catch (e: CancellationException) {
             stato.value = s.copy(fase = Fase.ANNULLATO, dettaglio = "Annullato.", restanteMs = -1)
@@ -388,7 +466,11 @@ class TrascrizioneService : Service() {
                 is OutOfMemoryError -> "Memoria insufficiente."
                 else -> "${e.javaClass.simpleName}: ${e.message ?: ""}"
             }
-            val rapporto = rapporto(ep.titolo, descrizioneAudio, pezzoInCorso, messaggio)
+            misure.fine = ambiente()
+            misure.totaleMs = SystemClock.elapsedRealtime() - inizio
+            val dove = if (pezzoInCorso >= 0) " (pezzo ${pezzoInCorso + 1})" else ""
+            val rapporto = rapporto(ep.titolo, descrizioneAudio, misure, "Errore: $messaggio$dove", true)
+            salvaRapporto(id, rapporto)
             stato.value = s.copy(fase = Fase.ERRORE, errore = messaggio, rapporto = rapporto, restanteMs = -1)
             fine("Sottotitoli non riusciti", "«${ep.titolo}»: $messaggio")
         } finally {
@@ -409,22 +491,73 @@ class TrascrizioneService : Service() {
         }
     }
 
-    private fun rapporto(titolo: String, audio: String, pezzo: Int, messaggio: String): String {
-        val info = if (maniglia != 0L) WhisperNativo.testo(WhisperNativo.info(maniglia)) else ""
-        val registro = if (WhisperNativo.disponibile) WhisperNativo.testo(WhisperNativo.registro()).takeLast(4000) else ""
+    /** [esito]: la riga con com'e' finita; [conRegistro]: le ultime righe del registro di whisper.cpp (per gli errori). */
+    private fun rapporto(titolo: String, audio: String, m: Misure, esito: String, conRegistro: Boolean): String {
+        val registro = if (conRegistro && WhisperNativo.disponibile) WhisperNativo.testo(WhisperNativo.registro()).takeLast(4000) else ""
         return buildString {
             appendLine("Rapporto sottotitoli dall'audio (Nihongo ${BuildConfigInfo.versionName(this@TrascrizioneService)})")
-            appendLine("Telefono: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-            appendLine("Episodio: $titolo")
-            appendLine("Audio: ${audio.ifBlank { "non letto" }}")
-            appendLine("Modello: ${ModelloAsr.attuale.file} · thread ${threads()} · pezzo ${if (pezzo >= 0) pezzo + 1 else "-"}")
-            if (info.isNotBlank()) appendLine("Motore: $info")
-            appendLine("Errore: $messaggio")
+            appendLine(
+                "Telefono: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · " +
+                    "${Runtime.getRuntime().availableProcessors()} core · ${threads()} thread",
+            )
+            appendLine("Episodio: «$titolo»")
+            appendLine("Audio: ${audio.ifBlank { "non letto" }}" + if (m.durataS > 0) " · dura ${RapportoAsr.tempo((m.durataS * 1000).toLong())}" else "")
+            appendLine(esito)
+            appendLine(
+                "Fasi: audio ${if (m.audioMs >= 0) RapportoAsr.tempo(m.audioMs) else "gia' pronto"} · " +
+                    "modello ${RapportoAsr.tempo(m.modelloMs)} · ascolto ${RapportoAsr.tempo(m.ascoltoMs)}",
+            )
+            m.inizio?.let { appendLine("Inizio: ${it.lungo()}") }
+            m.fine?.let { appendLine("Fine: ${it.lungo()}") }
+            if (m.pezziPrima > 0) appendLine("Pezzi gia' fatti prima dell'interruzione: ${m.pezziPrima}")
+            if (m.pezzi.isNotEmpty()) {
+                appendLine("Pezzi (alla fine di ognuno: batteria e calore):")
+                m.pezzi.forEach { appendLine("  $it") }
+            }
+            if (m.traduzione.isNotBlank()) appendLine("Traduzione: ${m.traduzione}")
+            appendLine("Modello: ${ModelloAsr.attuale.file} · gruppi fino a ${MAX_GRUPPO_S.toInt()} s, pause sotto ${UNISCI_MS} ms")
+            if (m.motore.isNotBlank()) appendLine("Motore: ${m.motore}")
+            if (m.caricamento.isNotBlank()) {
+                appendLine("Caricamento:")
+                m.caricamento.lineSequence().filter { it.isNotBlank() }.forEach { appendLine("  $it") }
+            }
             if (registro.isNotBlank()) {
                 appendLine("--- registro di whisper.cpp ---")
                 append(registro)
             }
+        }.trimEnd()
+    }
+
+    private fun salvaRapporto(id: String, testo: String) {
+        try {
+            fileRapporto(this, id).apply { parentFile?.mkdirs() }.writeText(testo)
+        } catch (e: Exception) {
+            // il rapporto e' un aiuto: se non si salva, resta quello in memoria
         }
+    }
+
+    /** Batteria (livello, carica, temperatura) e stato termico di Android, adesso. */
+    private fun ambiente(): Ambiente {
+        val b = try {
+            registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        } catch (e: Exception) {
+            null
+        }
+        val livello = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scala = b?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val decimi = b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
+        val inCarica = (b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        val pm = getSystemService(PowerManager::class.java)
+        val calore = if (Build.VERSION.SDK_INT >= 29 && pm != null) pm.currentThermalStatus else -1
+        // NaN se non c'e' o se chiesto troppo spesso (piu' di una volta al secondo)
+        val margine = if (Build.VERSION.SDK_INT >= 30 && pm != null) pm.getThermalHeadroom(0) else Float.NaN
+        return Ambiente(
+            batteria = if (livello >= 0 && scala > 0) livello * 100 / scala else -1,
+            inCarica = inCarica,
+            gradi = if (decimi != Int.MIN_VALUE) decimi / 10f else Float.NaN,
+            calore = calore,
+            margine = margine,
+        )
     }
 
     private fun leggiPezzi(f: File): List<Pair<Long, Long>> {

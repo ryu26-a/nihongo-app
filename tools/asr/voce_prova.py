@@ -156,8 +156,14 @@ def valuta(cartella, risultati, nome):
     giuste = totale = 0
     cer_it, cer_ja, ms = [], [], []
     print(f"--- {nome} ---")
-    print(f"{'audio':8} {'attesa':6} {'pref':4} {'scelta':7} {'sicura':6} {'ms':>6} {'CER':>5}  testo")
-    for n, lingue, sicura, tempo, passate, testo in righe:
+    print(f"{'audio':8} {'attesa':6} {'pref':4} {'scelta':7} {'sicura':6} {'p':>5} {'ms':>6} {'CER':>5}  testo  || altre letture")
+    dubbi = 0
+    for c in righe:
+        n, lingue, sicura, tempo, passate, testo = c[:6]
+        p = float(c[6]) if len(c) > 6 else float("nan")
+        dubbio = len(c) > 7 and c[7] == "1"
+        altre = f"  || {'MOSTRATA ' if dubbio else ''}{c[8]} p{c[9]}: {c[10]}" if len(c) > 10 and c[8] != "-" else ""
+        dubbi += dubbio
         attesa, preferita, vero = verita.get(n, ("?", "?", ""))
         ms.append(float(tempo))
         segno = ""
@@ -172,11 +178,12 @@ def valuta(cartella, risultati, nome):
             (cer_it if attesa == "it" else cer_ja).append(c)
         elif attesa == "ja/it" and lingue == "ja":
             c = cer("ja", testo, vero)
-        print(f"{n:8} {attesa:6} {preferita:4} {lingue:7} {float(sicura):6.2f} {float(tempo):6.0f} "
-              f"{('%.2f' % c) if c is not None else '  -  ':>5}  {testo}{segno}")
+        print(f"{n:8} {attesa:6} {preferita:4} {lingue:7} {float(sicura):6.2f} {p:5.2f} {float(tempo):6.0f} "
+              f"{('%.2f' % c) if c is not None else '  -  ':>5}  {testo}{segno}{altre}")
     media = lambda v: sum(v) / len(v) if v else float("nan")
     print(f"RIASSUNTO {nome}: lingua giusta {giuste}/{totale} · CER italiano {media(cer_it):.3f} · "
-          f"CER giapponese {media(cer_ja):.3f} · tempo medio {media(ms):.0f} ms (max {max(ms) if ms else 0:.0f})")
+          f"CER giapponese {media(cer_ja):.3f} · tempo medio {media(ms):.0f} ms (max {max(ms) if ms else 0:.0f}) · "
+          f"altre letture mostrate {dubbi}/{len(righe)}")
 
 
 if __name__ == "__main__":

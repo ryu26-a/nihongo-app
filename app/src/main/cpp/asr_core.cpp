@@ -97,6 +97,92 @@ bool parlato(const std::string & vad_path, const float * pcm, int n, int threads
     return true;
 }
 
+// Un giro in cui il decoder si e' incastrato: lo stesso pezzo di 1-8 token ripetuto 4 volte di fila in fondo. Se c'e',
+// se ne tengono due e si risponde true.
+bool giro(std::vector<whisper_token> & t) {
+    const size_t n = t.size();
+    for (size_t k = 1; k <= 8 && 4 * k <= n; ++k) {
+        bool uguale = true;
+        for (size_t r = 1; r < 4 && uguale; ++r) {
+            for (size_t i = 0; i < k; ++i) {
+                if (t[n - k + i] != t[n - k - r * k + i]) {
+                    uguale = false;
+                    break;
+                }
+            }
+        }
+        if (uguale) {
+            t.resize(n - 2 * k);
+            return true;
+        }
+    }
+    return false;
+}
+
+// Legge in una lingua quello che l'encoder ha gia' ascoltato (whisper_encode fatto): decoder greedy, senza tempi, come
+// whisper_full con greedy, no_timestamps e suppress_blank, ma senza rifare l'encoder. testo = i pezzi dei token uniti
+// (UTF-8), p = probabilita' media dei token scelti.
+bool leggi_in(whisper_context * ctx, int lang_id, int max_token, int threads, Richiami * cb,
+              std::string & testo, float & p, std::string & errore) {
+    const int n_vocab = whisper_n_vocab(ctx);
+    const whisper_token eot = whisper_token_eot(ctx);
+    whisper_token spazio = -1;
+    {
+        whisper_token t[4];
+        if (whisper_tokenize(ctx, " ", t, 4) == 1) spazio = t[0];
+    }
+    const whisper_token prompt[4] = {whisper_token_sot(ctx), whisper_token_lang(ctx, lang_id),
+                                     whisper_token_transcribe(ctx), whisper_token_not(ctx)};
+    if (whisper_decode(ctx, prompt, 4, 0, threads) != 0) {
+        errore = "il decoder non parte";
+        return false;
+    }
+    int n_past = 4;
+    int riga = 3;  // i logit stanno nella riga dell'ultimo token passato al decoder
+    std::vector<whisper_token> uscita;
+    double somma = 0;
+    for (int passo = 0; passo < max_token; ++passo) {
+        if (fermati(cb)) {
+            errore = "annullato";
+            return false;
+        }
+        const float * lg = whisper_get_logits(ctx) + static_cast<size_t>(riga) * n_vocab;
+        // solo token di testo e la fine; al primo passo ne' la fine ne' lo spazio vuoto
+        whisper_token scelto = -1;
+        float massimo = -INFINITY;
+        for (whisper_token t = 0; t <= eot; ++t) {
+            if (passo == 0 && (t == eot || t == spazio)) continue;
+            if (lg[t] > massimo) {
+                massimo = lg[t];
+                scelto = t;
+            }
+        }
+        if (scelto < 0) break;
+        if (scelto == eot) break;
+        double z = 0;
+        for (whisper_token t = 0; t <= eot; ++t) {
+            if (passo == 0 && (t == eot || t == spazio)) continue;
+            z += std::exp(static_cast<double>(lg[t] - massimo));
+        }
+        uscita.push_back(scelto);
+        somma += 1.0 / z;
+        if (giro(uscita)) break;
+        if (whisper_decode(ctx, &scelto, 1, n_past, threads) != 0) {
+            errore = "il decoder si e' fermato";
+            return false;
+        }
+        ++n_past;
+        riga = 0;
+    }
+    testo.clear();
+    for (whisper_token t : uscita) {
+        const char * s = whisper_token_to_str(ctx, t);
+        if (s) testo += s;
+    }
+    p = uscita.empty() ? 0.0f : static_cast<float>(somma / uscita.size());
+    return true;
+}
+
 // Toglie spazi e a capo in testa e in coda (whisper mette uno spazio davanti al testo).
 void pulisci_bordi(std::string & s) {
     const char * spazi = " \t\r\n";
@@ -153,17 +239,52 @@ std::string in_tsv(const Esito & e, double durata_s) {
 std::string in_tsv(const EsitoVoce & e, double durata_s) {
     std::ostringstream o;
     char buf[256];
-    std::snprintf(buf, sizeof buf, "# audio_s=%.1f totale_ms=%.0f vad_ms=%.0f lingua_ms=%.0f testo_ms=%.0f passate=%d detti=%zu\n",
-                  durata_s, e.ms_totale, e.ms_vad, e.ms_lingua, e.ms_testo, e.passate, e.detti.size());
+    std::snprintf(buf, sizeof buf, "# audio_s=%.1f totale_ms=%.0f vad_ms=%.0f encoder_ms=%.0f decoder_ms=%.0f passate=%d tratti=%zu\n",
+                  durata_s, e.ms_totale, e.ms_vad, e.ms_encoder, e.ms_decoder, e.passate, e.tratti.size());
     o << buf;
-    for (const auto & d : e.detti) {
+    auto riga = [&](const char * tipo, const Detto & d, int mostra) {
         std::string testo = d.testo;
         for (char & c : testo) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
-        std::snprintf(buf, sizeof buf, "D\t%lld\t%lld\t%s\t%.3f\t%.3f\t", static_cast<long long>(d.t0),
+        std::snprintf(buf, sizeof buf, "%s\t%lld\t%lld\t%s\t%.3f\t%.3f\t", tipo, static_cast<long long>(d.t0),
                       static_cast<long long>(d.t1), d.lingua.c_str(), d.p_lingua, d.p);
-        o << buf << testo << '\n';
+        o << buf;
+        if (mostra >= 0) o << mostra << '\t';
+        o << testo << '\n';
+    };
+    for (const auto & t : e.tratti) {
+        riga("D", t.scelto, -1);
+        for (const auto & a : t.altre) riga("A", a, t.dubbio ? 1 : 0);
     }
     return o.str();
+}
+
+bool scrittura_giusta(const std::string & lingua, const std::string & testo) {
+    bool cjk = false, latine = false;
+    for (size_t i = 0; i < testo.size();) {
+        const unsigned char c = static_cast<unsigned char>(testo[i]);
+        uint32_t cp = c;
+        size_t len = 1;
+        if (c >= 0xF0 && i + 3 < testo.size()) {
+            cp = ((c & 0x07u) << 18) | ((testo[i + 1] & 0x3Fu) << 12) | ((testo[i + 2] & 0x3Fu) << 6) | (testo[i + 3] & 0x3Fu);
+            len = 4;
+        } else if (c >= 0xE0 && i + 2 < testo.size()) {
+            cp = ((c & 0x0Fu) << 12) | ((testo[i + 1] & 0x3Fu) << 6) | (testo[i + 2] & 0x3Fu);
+            len = 3;
+        } else if (c >= 0xC0 && i + 1 < testo.size()) {
+            cp = ((c & 0x1Fu) << 6) | (testo[i + 1] & 0x3Fu);
+            len = 2;
+        }
+        i += len;
+        if ((cp >= 0x3040 && cp <= 0x30FF) || (cp >= 0x3400 && cp <= 0x4DBF) || (cp >= 0x4E00 && cp <= 0x9FFF) ||
+            (cp >= 0xFF66 && cp <= 0xFF9F)) {
+            cjk = true;
+        } else if ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z') || (cp >= 0xC0 && cp <= 0x24F && cp != 0xD7 && cp != 0xF7)) {
+            latine = true;
+        }
+    }
+    if (lingua == "ja") return cjk;
+    if (lingua == "it") return latine && !cjk;
+    return !testo.empty();
 }
 
 Trascrittore::~Trascrittore() {
@@ -322,8 +443,8 @@ bool Trascrittore::ascolta(const float * pcm, int n, const OpzioniVoce & o,
     const auto t = std::chrono::steady_clock::now();
     const int threads = std::max(1, o.threads);
 
-    // le lingue ammesse con il loro id (whisper_lang_str da' stringhe fisse: vanno bene come p.language)
-    std::vector<std::pair<const char *, int>> lingue;
+    // le lingue ammesse con il loro id
+    std::vector<std::pair<std::string, int>> lingue;
     for (const auto & l : o.lingue) {
         const int id = whisper_lang_id(l.c_str());
         if (id >= 0) lingue.emplace_back(whisper_lang_str(id), id);
@@ -334,36 +455,16 @@ bool Trascrittore::ascolta(const float * pcm, int n, const OpzioniVoce & o,
     }
 
     // 1. dove si parla: i tratti vicini restano insieme (chi impara si ferma a pensare)
-    std::vector<Voce> tratti;
+    std::vector<Voce> voci;
     if (!parlato(vad_path, pcm, n, threads, o.soglia_vad, o.silenzio_vad_ms, o.max_tratto_s, o.unisci_ms,
-                 o.max_tratto_s, nullptr, tratti, esito.errore)) {
+                 o.max_tratto_s, nullptr, voci, esito.errore)) {
         return false;
     }
     esito.ms_vad = ms_da(t);
 
-    whisper_full_params p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-    p.n_threads = threads;
-    p.detect_language = false;
-    p.translate = false;
-    p.no_context = true;
-    p.initial_prompt = nullptr;
-    p.no_timestamps = true;
-    p.single_segment = true;
-    p.print_progress = false;
-    p.print_realtime = false;
-    p.print_timestamps = false;
-    p.print_special = false;
-    p.suppress_blank = true;
-    p.suppress_nst = true;
-    p.abort_callback = fermati;
-    p.abort_callback_user_data = &cb;
-    p.encoder_begin_callback = prima_dell_encoder;
-    p.encoder_begin_callback_user_data = &cb;
-
     std::vector<float> buf;
-    std::vector<float> probs(whisper_lang_max_id() + 1, 0.0f);
     const int margine = WHISPER_SAMPLE_RATE / 5;  // 200 ms di respiro prima e dopo
-    for (const Voce & g : tratti) {
+    for (const Voce & g : voci) {
         if (fermati(&cb)) {
             esito.errore = "annullato";
             return false;
@@ -375,64 +476,88 @@ bool Trascrittore::ascolta(const float * pcm, int n, const OpzioniVoce & o,
         // le risposte brevissime ("はい", "si'") si allungano con un po' di silenzio: sotto 1 s whisper rende male
         if (static_cast<int>(buf.size()) < WHISPER_SAMPLE_RATE) buf.resize(WHISPER_SAMPLE_RATE, 0.0f);
 
-        // 2. la lingua: una passata dell'encoder, poi si guardano solo le lingue ammesse
-        const auto tl = std::chrono::steady_clock::now();
-        size_t scelta = 0;
-        float sicura = 1.0f;
-        if (lingue.size() > 1) {
-            std::fill(probs.begin(), probs.end(), 0.0f);
-            if (whisper_pcm_to_mel(ctx, buf.data(), static_cast<int>(buf.size()), threads) != 0 ||
-                whisper_lang_auto_detect(ctx, 0, threads, probs.data()) < 0) {
-                esito.errore = "non riesco a capire la lingua";
-                return false;
-            }
-            cb.encoder++;
-            double somma = 0;
-            for (size_t k = 0; k < lingue.size(); ++k) {
-                somma += probs[lingue[k].second];
-                if (probs[lingue[k].second] > probs[lingue[scelta].second]) scelta = k;
-            }
-            // incerto: si prende la lingua che Misaki si aspetta (se e' fra quelle ammesse)
-            if (somma > 0 && probs[lingue[scelta].second] / somma < o.incerto && !o.preferita.empty()) {
-                for (size_t k = 0; k < lingue.size(); ++k) {
-                    if (o.preferita == lingue[k].first) scelta = k;
-                }
-            }
-            sicura = somma > 0 ? static_cast<float>(probs[lingue[scelta].second] / somma) : 0.0f;
-        }
-        esito.ms_lingua += ms_da(tl);
-        if (fermati(&cb)) {
-            esito.errore = "annullato";
+        // 2. una passata dell'encoder per tutto il tratto
+        const auto te = std::chrono::steady_clock::now();
+        if (whisper_pcm_to_mel(ctx, buf.data(), static_cast<int>(buf.size()), threads) != 0 ||
+            whisper_encode(ctx, 0, threads) != 0) {
+            esito.errore = "l'encoder non ha funzionato";
             return false;
+        }
+        esito.passate++;
+        esito.ms_encoder += ms_da(te);
+
+        // 3. quanto sente ogni lingua: un passo del decoder col solo inizio, poi le sole lingue ammesse
+        const auto td = std::chrono::steady_clock::now();
+        const whisper_token sot = whisper_token_sot(ctx);
+        if (whisper_decode(ctx, &sot, 1, 0, threads) != 0) {
+            esito.errore = "il decoder non parte";
+            return false;
+        }
+        std::vector<double> q(lingue.size(), 0.0);
+        {
+            const float * lg = whisper_get_logits(ctx);
+            double massimo = -INFINITY, somma = 0;
+            for (size_t k = 0; k < lingue.size(); ++k) {
+                q[k] = lg[whisper_token_lang(ctx, lingue[k].second)];
+                massimo = std::max(massimo, q[k]);
+            }
+            for (auto & v : q) {
+                v = std::exp(v - massimo);
+                somma += v;
+            }
+            for (auto & v : q) v /= somma;
         }
 
-        // 3. il testo, nella lingua scelta
-        const auto tt = std::chrono::steady_clock::now();
-        p.language = lingue[scelta].first;
-        const int r = whisper_full(ctx, p, buf.data(), static_cast<int>(buf.size()));
-        esito.ms_testo += ms_da(tt);
-        if (fermati(&cb)) {
-            esito.errore = "annullato";
-            return false;
+        // 4. il tratto letto in ogni lingua (decoder per lingua, sulla stessa passata dell'encoder)
+        const double durata_s = static_cast<double>(g.t1 - g.t0) / 1000.0;
+        const int max_token = std::min(220, 16 + static_cast<int>(durata_s * 12));
+        std::vector<Detto> letture;
+        for (size_t k = 0; k < lingue.size(); ++k) {
+            Detto d;
+            d.t0 = g.t0;
+            d.t1 = g.t1;
+            d.lingua = lingue[k].first;
+            d.p_lingua = static_cast<float>(q[k]);
+            if (!leggi_in(ctx, lingue[k].second, max_token, threads, &cb, d.testo, d.p, esito.errore)) return false;
+            togli_coda_monca(d.testo);
+            pulisci_bordi(d.testo);
+            d.valida = !d.testo.empty() && scrittura_giusta(d.lingua, d.testo);
+            letture.push_back(d);
         }
-        if (r != 0) {
-            esito.errore = "whisper_full: errore " + std::to_string(r);
-            return false;
+        esito.ms_decoder += ms_da(td);
+        // in ordine di quanto il modello sente la lingua: la prima e' la lingua "sentita"
+        std::stable_sort(letture.begin(), letture.end(), [](const Detto & x, const Detto & y) { return x.p_lingua > y.p_lingua; });
+
+        // 5. la scelta
+        std::vector<size_t> valide;
+        for (size_t k = 0; k < letture.size(); ++k) if (letture[k].valida) valide.push_back(k);
+        size_t scelta = 0;
+        bool dubbio = false;
+        if (valide.size() == 1) {
+            scelta = valide[0];  // l'altra lettura non torna con la sua scrittura (es. "si'" letto come giapponese: "C")
+        } else if (valide.size() > 1) {
+            const Detto & sentita = letture[0];
+            if (!(sentita.valida && sentita.p_lingua >= o.sicura && sentita.p >= o.buona)) {
+                // incerto (accento forte, lingue mescolate): vince la lettura piu' convinta, a parita' la lingua attesa
+                double migliore = -1;
+                for (size_t k : valide) {
+                    const double s = letture[k].p + (letture[k].lingua == o.preferita ? 0.05 : 0.0);
+                    if (s > migliore) {
+                        migliore = s;
+                        scelta = k;
+                    }
+                }
+                dubbio = true;
+            }
         }
-        Detto d;
-        d.t0 = g.t0;
-        d.t1 = g.t1;
-        d.lingua = lingue[scelta].first;
-        d.p_lingua = sicura;
-        double somma = 0;
-        int conta = 0;
-        testo_e_probabilita(ctx, d.testo, somma, conta);
-        togli_coda_monca(d.testo);
-        pulisci_bordi(d.testo);
-        d.p = conta ? static_cast<float>(somma / conta) : 0.0f;
-        if (!d.testo.empty()) esito.detti.push_back(d);
+        Tratto tr;
+        tr.scelto = letture[scelta];
+        for (size_t k = 0; k < letture.size(); ++k) {
+            if (k != scelta && !letture[k].testo.empty()) tr.altre.push_back(letture[k]);
+        }
+        tr.dubbio = dubbio && !tr.altre.empty();
+        if (!tr.scelto.testo.empty()) esito.tratti.push_back(tr);
     }
-    esito.passate = cb.encoder;
     esito.ms_totale = ms_da(t);
     return true;
 }

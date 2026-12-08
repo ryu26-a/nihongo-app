@@ -6,7 +6,8 @@
 //
 // Microfono (italiano e giapponese, come nell'app): prova --modello m.bin --vad vad.bin --voce lista.tsv --out r.tsv
 // lista.tsv: una riga per audio "nome<TAB>file.wav<TAB>preferita" (preferita: it, ja o -). In r.tsv una riga per
-// audio: "nome<TAB>lingue<TAB>sicurezza<TAB>ms<TAB>passate<TAB>testo" (lingue dei tratti unite da +).
+// audio: "nome<TAB>lingue<TAB>sicurezza<TAB>ms<TAB>passate<TAB>testo<TAB>p<TAB>dubbio<TAB>lingue_altre<TAB>p_altre<TAB>
+// testo_altre" (lingue dei tratti unite da +; sicurezza e p del primo tratto; le altre letture come le manderebbe l'app).
 #include "asr_core.h"
 
 #include <chrono>
@@ -89,18 +90,29 @@ static int voce(nasr::Trascrittore & t, const std::string & lista, const std::st
             std::fprintf(o, "%s\t-\t0\t0\t0\t\n", nome.c_str());
             continue;
         }
-        std::string lingue, testo;
-        for (const auto & d : e.detti) {
-            lingue += (lingue.empty() ? "" : "+") + d.lingua;
-            testo += (testo.empty() ? "" : " ") + d.testo;
+        std::string lingue, testo, lingue_a, testo_a, p_a;
+        bool dubbio = false;
+        for (const auto & tr : e.tratti) {
+            lingue += (lingue.empty() ? "" : "+") + tr.scelto.lingua;
+            testo += (testo.empty() ? "" : " ") + tr.scelto.testo;
+            dubbio = dubbio || tr.dubbio;
+            for (const auto & a : tr.altre) {
+                char pa[16];
+                std::snprintf(pa, sizeof pa, "%.2f", a.p);
+                lingue_a += (lingue_a.empty() ? "" : "+") + a.lingua + (a.valida ? "" : "?");
+                p_a += (p_a.empty() ? "" : "+") + std::string(pa);
+                testo_a += (testo_a.empty() ? "" : " | ") + a.testo;
+            }
         }
-        for (char & c : testo) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
-        const float sicura = e.detti.empty() ? 0.0f : e.detti[0].p_lingua;
-        std::fprintf(o, "%s\t%s\t%.3f\t%.0f\t%d\t%s\n", nome.c_str(), lingue.empty() ? "-" : lingue.c_str(), sicura,
-                     e.ms_totale, e.passate, testo.c_str());
-        std::fprintf(stderr, "%-14s %4.1f s audio  %5.0f ms (vad %.0f, lingua %.0f, testo %.0f, %d passate)  [%s %.2f] %s\n",
-                     nome.c_str(), pcm.size() / 16000.0, e.ms_totale, e.ms_vad, e.ms_lingua, e.ms_testo, e.passate,
-                     lingue.c_str(), sicura, testo.c_str());
+        for (std::string * x : {&testo, &testo_a}) for (char & c : *x) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+        const float sicura = e.tratti.empty() ? 0.0f : e.tratti[0].scelto.p_lingua;
+        const float p = e.tratti.empty() ? 0.0f : e.tratti[0].scelto.p;
+        std::fprintf(o, "%s\t%s\t%.3f\t%.0f\t%d\t%s\t%.3f\t%d\t%s\t%s\t%s\n", nome.c_str(), lingue.empty() ? "-" : lingue.c_str(),
+                     sicura, e.ms_totale, e.passate, testo.c_str(), p, dubbio ? 1 : 0, lingue_a.empty() ? "-" : lingue_a.c_str(),
+                     p_a.empty() ? "-" : p_a.c_str(), testo_a.c_str());
+        std::fprintf(stderr, "%-8s %4.1f s audio %5.0f ms (vad %.0f, encoder %.0f, decoder %.0f, %d passate) [%s q%.2f p%.2f%s] %s  || %s p%s: %s\n",
+                     nome.c_str(), pcm.size() / 16000.0, e.ms_totale, e.ms_vad, e.ms_encoder, e.ms_decoder, e.passate,
+                     lingue.c_str(), sicura, p, dubbio ? " DUBBIO" : "", testo.c_str(), lingue_a.c_str(), p_a.c_str(), testo_a.c_str());
         totale += e.ms_totale;
         ++quanti;
     }

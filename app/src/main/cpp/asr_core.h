@@ -55,22 +55,36 @@ struct Esito {
 std::string in_tsv(const Esito & e, double durata_s);
 
 // --- Microfono: quello che dice Giuseppe, in italiano o in giapponese, anche mescolati ---
+//
+// Ogni tratto di parlato si ascolta con una passata sola dell'encoder (la parte che costa) e poi si legge in tutte le
+// lingue ammesse, un decoder per lingua (costa poco): cosi' si sa quanto il modello sente ciascuna lingua e quanto e'
+// convinta ciascuna lettura, e si sceglie. Se la scelta e' incerta (accento forte, lingue mescolate), anche l'altra
+// lettura va a Misaki, che capisce dal senso.
 
-// Un tratto di parlato detto al microfono (di solito uno solo per turno).
+// Una lettura di un tratto in una lingua.
 struct Detto {
     int64_t t0 = 0;        // ms nell'audio registrato
     int64_t t1 = 0;        // ms
-    std::string lingua;    // codice di whisper ("it", "ja"): fra le lingue ammesse, quella scelta per questo tratto
-    float p_lingua = 0;    // quanto il modello e' sicuro della lingua, fra le sole lingue ammesse (0..1)
-    float p = 0;           // probabilita' media dei token di testo (0..1)
+    std::string lingua;    // codice di whisper ("it", "ja")
+    float p_lingua = 0;    // quanto il modello sente questa lingua, fra le sole lingue ammesse (0..1)
+    float p = 0;           // probabilita' media dei token di questa lettura (0..1)
+    bool valida = false;   // la scrittura torna con la lingua (kana/kanji per il giapponese, lettere latine per l'italiano)
     std::string testo;
+};
+
+// Un tratto: la lettura scelta, le altre e se la scelta e' incerta (allora le altre vanno mostrate a Misaki).
+struct Tratto {
+    Detto scelto;
+    std::vector<Detto> altre;
+    bool dubbio = false;
 };
 
 struct OpzioniVoce {
     int threads = 4;
-    std::vector<std::string> lingue{"it", "ja"};  // fra quali lingue scegliere
-    std::string preferita;        // la lingua che Misaki si aspetta: vince quando il modello e' incerto
-    float incerto = 0.65f;        // sotto questa sicurezza (fra le lingue ammesse) si prende la preferita
+    std::vector<std::string> lingue{"it", "ja"};  // in quali lingue leggere
+    std::string preferita;        // la lingua che Misaki si aspetta: vince a parita'
+    float sicura = 0.9f;          // da qui in su la lingua sentita dal modello e' certa...
+    float buona = 0.5f;           // ...se anche la sua lettura e' convinta (probabilita' media dei token)
     float soglia_vad = 0.5f;
     int silenzio_vad_ms = 300;
     int unisci_ms = 2000;         // pause piu' corte di cosi' restano nello stesso tratto...
@@ -78,18 +92,19 @@ struct OpzioniVoce {
 };
 
 struct EsitoVoce {
-    std::vector<Detto> detti;
-    int passate = 0;              // passate dell'encoder (due per tratto: lingua e testo)
-    double ms_vad = 0, ms_lingua = 0, ms_testo = 0, ms_totale = 0;
+    std::vector<Tratto> tratti;
+    int passate = 0;              // passate dell'encoder (una per tratto)
+    double ms_vad = 0, ms_encoder = 0, ms_decoder = 0, ms_totale = 0;
     std::string errore;
 };
 
-// Righe "D<TAB>t0<TAB>t1<TAB>lingua<TAB>p_lingua<TAB>p<TAB>testo" e le misure in "#": le legge VoceMicrofono in Java.
+// La lettura scelta in righe "D<TAB>t0<TAB>t1<TAB>lingua<TAB>p_lingua<TAB>p<TAB>testo", le altre in righe
+// "A<TAB>t0<TAB>t1<TAB>lingua<TAB>p_lingua<TAB>p<TAB>mostra<TAB>testo" (mostra = 1 se la scelta era incerta) e le
+// misure in "#": le legge VoceMicrofono in Java.
 std::string in_tsv(const EsitoVoce & e, double durata_s);
 
-// Toglie in fondo a s l'inizio di un carattere UTF-8 rimasto a meta' (whisper lavora a pezzi di byte:
-// se si ferma a meta' di un kanji, il pezzo finale non e' testo valido).
-void togli_coda_monca(std::string & s);
+// La scrittura torna con la lingua? Giapponese: almeno un kana o un kanji; italiano: lettere latine e niente kana/kanji.
+bool scrittura_giusta(const std::string & lingua, const std::string & testo);
 
 class Trascrittore {
 public:
@@ -107,8 +122,8 @@ public:
                    const std::function<bool()> & annulla,
                    Esito & esito);
 
-    // Quello che e' stato detto al microfono (pcm come sopra): il VAD trova i tratti di parlato, per ognuno il modello
-    // sceglie la lingua fra o.lingue (una passata dell'encoder) e poi lo trascrive in quella lingua (un'altra).
+    // Quello che e' stato detto al microfono (pcm come sopra): il VAD trova i tratti di parlato; ognuno si ascolta con
+    // una passata dell'encoder e si legge in tutte le lingue di o.lingue, poi si sceglie la lettura (vedi sopra).
     // Niente parlato = esito vuoto, non un errore. annulla() == true ferma il lavoro.
     bool ascolta(const float * pcm, int n, const OpzioniVoce & o,
                  const std::function<bool()> & annulla,

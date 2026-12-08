@@ -6,6 +6,7 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.compose.runtime.mutableStateOf
+import app.nihongo.ai.Parlato
 import app.nihongo.data.Settings
 import java.util.Locale
 
@@ -23,27 +24,68 @@ object VoceMisaki {
     /** Id del messaggio che Misaki sta leggendo, per mostrare "Ferma" sul tasto giusto. */
     val inCorso = mutableStateOf<String?>(null)
 
+    /** Id della lettura messa in pausa: "Riprendi" ricomincia dalla frase a cui era arrivata. */
+    val inPausa = mutableStateOf<String?>(null)
+
     private val main = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     private var pronto = false
     /** Quello da leggere appena il motore e' pronto. */
     private var inAttesa: ((TextToSpeech) -> Unit)? = null
 
+    /** La lettura in corso (o in pausa), frase per frase: lingua ("it"/"ja") e testo. */
+    private var lettura: List<Pair<String, String>> = emptyList()
+    private var letturaId: String? = null
+    /** La frase che sta leggendo adesso (la dice onStart). */
+    private var corrente = 0
+    /** Cambia a ogni lettura, pausa o stop: le notizie del motore su letture vecchie si ignorano. */
+    private var generazione = 0
+
     /** Legge il testo con la voce di Misaki. Se il motore non e' ancora aperto lo apre e legge appena pronto. */
     fun parla(ctx: Context, id: String, testo: String) {
         if (testo.isBlank()) return
-        esegui(ctx, id) { t -> dici(t, id, testo) }
+        parlaParti(ctx, id, listOf("ja" to testo))
     }
 
     /**
-     * Legge una risposta della professoressa in classe: pezzi in italiano ("it", con una voce italiana a velocita'
-     * normale) e in giapponese ("ja", con la voce di Misaki), uno dopo l'altro. Se il telefono non ha la voce
-     * italiana, legge solo il giapponese.
+     * Legge pezzi in italiano ("it", con una voce italiana a velocita' normale) e in giapponese ("ja", con la voce di
+     * Misaki), uno dopo l'altro e una frase alla volta (cosi' si puo' mettere in pausa e riprendere). Se il telefono
+     * non ha la voce italiana, legge solo il giapponese.
      */
     fun parlaParti(ctx: Context, id: String, parti: List<Pair<String, String>>) {
-        if (parti.none { it.second.isNotBlank() }) return
+        val frasi = Parlato.frasiDaLeggere(parti)
+        if (frasi.isEmpty()) return
         val app = ctx.applicationContext
-        esegui(ctx, id) { t -> diciParti(app, t, id, parti) }
+        inPausa.value = null
+        esegui(ctx, id) { t ->
+            val italiano = runCatching { t.isLanguageAvailable(Locale.ITALY) >= TextToSpeech.LANG_AVAILABLE }.getOrDefault(false)
+            leggi(app, t, id, frasi.filter { it.first == "ja" || italiano }, 0)
+        }
+    }
+
+    /** Pausa: si ferma subito e ricorda la frase a cui era arrivata. */
+    fun pausa() {
+        val id = inCorso.value ?: return
+        if (id != letturaId || lettura.isEmpty()) {
+            ferma()
+            return
+        }
+        generazione++
+        inAttesa = null
+        runCatching { tts?.stop() }
+        inCorso.value = null
+        inPausa.value = id
+    }
+
+    /** Riprende la lettura in pausa dall'inizio della frase interrotta. */
+    fun riprendi(ctx: Context) {
+        val id = inPausa.value ?: return
+        val frasi = lettura
+        inPausa.value = null
+        if (frasi.isEmpty()) return
+        val da = corrente.coerceIn(0, frasi.lastIndex)
+        val app = ctx.applicationContext
+        esegui(ctx, id) { t -> leggi(app, t, id, frasi, da) }
     }
 
     private fun esegui(ctx: Context, id: String, azione: (TextToSpeech) -> Unit) {
@@ -58,9 +100,11 @@ object VoceMisaki {
     }
 
     fun ferma() {
+        generazione++
         inAttesa = null
         runCatching { tts?.stop() }
         inCorso.value = null
+        inPausa.value = null
     }
 
     /** Da chiamare quando cambia la voce scelta: alla prossima lettura si riapre il motore giusto. */
@@ -95,7 +139,7 @@ object VoceMisaki {
             }
         }, motore)
         nuovo.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
+            override fun onStart(utteranceId: String?) = iniziata(utteranceId)
             override fun onDone(utteranceId: String?) = finito(utteranceId)
 
             @Deprecated("Deprecated in Java")
@@ -114,17 +158,22 @@ object VoceMisaki {
         runCatching { t.setSpeechRate(VELOCITA) }
     }
 
-    private fun diciParti(app: Context, t: TextToSpeech, id: String, parti: List<Pair<String, String>>) {
-        val italiano = runCatching { t.isLanguageAvailable(Locale.ITALY) >= TextToSpeech.LANG_AVAILABLE }.getOrDefault(false)
-        val daDire = parti.filter { it.second.isNotBlank() && (it.first == "ja" || italiano) }
-        if (daDire.isEmpty()) {
+    /** Legge le frasi da [da] in poi; ogni frase ha un id "lettura#generazione#indice". */
+    private fun leggi(app: Context, t: TextToSpeech, id: String, frasi: List<Pair<String, String>>, da: Int) {
+        generazione++
+        val gen = generazione
+        lettura = frasi
+        letturaId = id
+        corrente = da
+        if (da >= frasi.size) {
             inCorso.value = null
             return
         }
         inCorso.value = id
-        // voce e velocita' viaggiano con ogni richiesta: si cambiano prima di ogni pezzo e alla fine si torna a Misaki
+        // voce e velocita' viaggiano con ogni richiesta: si cambiano prima di ogni frase e alla fine si torna a Misaki
         var riuscite = 0
-        daDire.forEachIndexed { k, (lingua, testo) ->
+        for (k in da until frasi.size) {
+            val (lingua, testo) = frasi[k]
             runCatching {
                 if (lingua == "it") {
                     t.language = Locale.ITALY
@@ -133,22 +182,33 @@ object VoceMisaki {
                     applicaVoce(app, t)
                 }
             }
-            val u = if (k == daDire.lastIndex) id else "$id~$k"
-            val modo = if (k == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-            val esito = runCatching { t.speak(testo, modo, null, u) }.getOrDefault(TextToSpeech.ERROR)
+            val modo = if (k == da) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val esito = runCatching { t.speak(testo, modo, null, "$id#$gen#$k") }.getOrDefault(TextToSpeech.ERROR)
             if (esito == TextToSpeech.SUCCESS) riuscite++
         }
         runCatching { applicaVoce(app, t) }
         if (riuscite == 0) inCorso.value = null
     }
 
-    private fun dici(t: TextToSpeech, id: String, testo: String) {
-        inCorso.value = id
-        val esito = runCatching { t.speak(testo, TextToSpeech.QUEUE_FLUSH, null, id) }.getOrDefault(TextToSpeech.ERROR)
-        if (esito != TextToSpeech.SUCCESS) inCorso.value = null
+    /** "lettura#generazione#indice" → (generazione, indice), null se non e' una delle nostre. */
+    private fun pezzi(u: String?): Pair<Int, Int>? {
+        if (u == null) return null
+        val parti = u.split('#')
+        if (parti.size < 3) return null
+        val gen = parti[parti.size - 2].toIntOrNull() ?: return null
+        val k = parti.last().toIntOrNull() ?: return null
+        return gen to k
     }
 
-    private fun finito(id: String?) {
-        main.post { if (inCorso.value == id) inCorso.value = null }
+    private fun iniziata(u: String?) {
+        val (gen, k) = pezzi(u) ?: return
+        main.post { if (gen == generazione) corrente = k }
+    }
+
+    private fun finito(u: String?) {
+        val (gen, k) = pezzi(u) ?: return
+        main.post {
+            if (gen == generazione && k >= lettura.lastIndex) inCorso.value = null
+        }
     }
 }

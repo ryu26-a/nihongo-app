@@ -144,6 +144,28 @@ class ProfessoressaTest {
     }
 
     @Test
+    fun laVoceLeggeUnaFraseAllaVolta() {
+        assertEquals(
+            listOf(
+                "it" to "Bene.",
+                "it" to "Ora proviamo insieme!",
+                "ja" to "こんにちは。",
+                "ja" to "元気ですか？",
+                "ja" to "はい",
+                "it" to "Il prezzo è 3.500 yen",
+            ),
+            Parlato.frasiDaLeggere(
+                listOf(
+                    "it" to "Bene. Ora proviamo insieme!",
+                    "ja" to "こんにちは。元気ですか？\nはい",
+                    "it" to "Il prezzo è 3.500 yen",
+                    "ja" to "。、",
+                )
+            ),
+        )
+    }
+
+    @Test
     fun laVoceSaltaIRomajiDopoIlGiapponese() {
         assertEquals(listOf("ja" to "こんにちは。"), Parlato.partiDaLeggere("こんにちは。(konnichiwa)"))
         assertEquals(listOf("ja" to "三時です。"), Parlato.partiDaLeggere("3時（さんじ）です。").map { it.first to it.second.replace("3", "三") })

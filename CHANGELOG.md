@@ -1,5 +1,10 @@
 # Versioni
 
+## 0.2 (08/12/2026 · pausa mentre Misaki parla)
+
+- Mentre Misaki parla, in Sensei e in Classe compare una barra con **Pausa** e **Ferma**. Con Pausa si ferma subito;
+  **Riprendi** ricomincia dalla frase a cui era arrivata. Ora legge una frase alla volta, cosi' la pausa e' precisa.
+
 ## 0.2 (08/12/2026 · microfono: tocca per parlare, ritocca per inviare)
 
 - In Sensei e in Classe il microfono ora si usa anche **con due tocchi**: tocca, parla con calma quanto vuoi, tocca di

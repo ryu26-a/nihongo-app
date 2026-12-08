@@ -4,23 +4,34 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.nihongo.media.VoceMisaki
 
 @Composable
 fun ScreenTitle(title: String, kicker: String? = null) {
@@ -80,6 +91,54 @@ fun ComingSoon(title: String, kanji: String, lines: List<String>) {
             lines.forEach {
                 Text(it, color = Pal.Muted, fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 20.sp)
             }
+        }
+    }
+}
+
+/** Mentre Misaki parla: Pausa (poi Riprendi, dalla frase interrotta) e Ferma, come un piccolo lettore. */
+@Composable
+fun ControlliVoce(modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val parla = VoceMisaki.inCorso.value
+    val pausa = VoceMisaki.inPausa.value
+    if (parla == null && pausa == null) return
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .background(Pal.Surface2, RoundedCornerShape(14.dp))
+            .padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            if (parla != null) Icons.AutoMirrored.Filled.VolumeUp else Icons.Filled.Pause,
+            contentDescription = null,
+            tint = Pal.Accent,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            if (parla != null) "Misaki sta parlando" else "In pausa",
+            color = Pal.TextSoft,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(start = 8.dp).weight(1f),
+        )
+        if (parla != null) {
+            TextButton(onClick = { VoceMisaki.pausa() }) {
+                Icon(Icons.Filled.Pause, contentDescription = null, tint = Pal.Text, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Pausa", color = Pal.Text, fontSize = 13.sp)
+            }
+        } else {
+            TextButton(onClick = { VoceMisaki.riprendi(ctx) }) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Pal.Accent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Riprendi", color = Pal.Accent, fontSize = 13.sp)
+            }
+        }
+        TextButton(onClick = { VoceMisaki.ferma() }) {
+            Icon(Icons.Filled.Stop, contentDescription = null, tint = Pal.Muted, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Ferma", color = Pal.Muted, fontSize = 13.sp)
         }
     }
 }

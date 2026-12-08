@@ -80,6 +80,7 @@ import app.nihongo.data.SecureStore
 import app.nihongo.data.Settings
 import app.nihongo.media.Ascoltatore
 import app.nihongo.media.VoceMisaki
+import app.nihongo.ui.ControlliVoce
 import app.nihongo.ui.MisakiAvatar
 import app.nihongo.ui.Pal
 import kotlinx.coroutines.Dispatchers
@@ -436,6 +437,8 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                     .padding(start = 18.dp, end = 18.dp, top = 10.dp),
             )
         }
+        // Pausa e Ferma mentre Misaki parla
+        ControlliVoce(Modifier.background(Pal.Nav).padding(top = 6.dp))
         Row(
             Modifier
                 .fillMaxWidth()

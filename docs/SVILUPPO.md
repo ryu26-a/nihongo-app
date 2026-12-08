@@ -285,6 +285,11 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   microfono lo chiude e invia; tenuto premuto funziona come prima. `Ascoltatore` riapre l'ascolto a ogni pausa finche'
   il turno e' aperto: fino a 40 giri, 3 minuti, o 4 giri di fila senza parole (circa mezzo minuto di silenzio).
   Limite noto: nella riapertura dopo una pausa (meno di un secondo) qualche parola puo' perdersi.
+- Pausa (08/12/2026, Giuseppe: "anche il pulsante di pausa mentre mi parla"): `VoceMisaki` legge frase per frase
+  (`Parlato.frasiDaLeggere`, una richiesta di sintesi per frase con id "lettura#generazione#indice"), segue la frase in
+  corso con `onStart`; `pausa()` ferma e ricorda la frase, `riprendi()` riparte da quella; la generazione cambia a ogni
+  lettura/pausa/stop e le notizie del motore su letture vecchie si ignorano. Barra `ControlliVoce` (Pausa/Riprendi,
+  Ferma) in Sensei e in Classe. Android non ha una pausa vera della sintesi: si riprende dall'inizio della frase.
 - Costi: il prompt della lezione resta identico finche' la lezione e' aperta (data e ora vanno nei messaggi
   dell'app) e `Claude.send(cache = true)` mette in cache prompt e conversazione: dal secondo turno si rilegge a un
   decimo del prezzo. Storia fino a 100 messaggi, risposte fino a 2000 token.

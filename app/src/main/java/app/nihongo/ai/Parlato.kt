@@ -214,6 +214,24 @@ object Parlato {
         return out
     }
 
+    private val FINE_FRASE_JA = Regex("(?<=[。！？!?])")
+    private val FINE_FRASE_IT = Regex("(?<=[.!?;:])\\s+")
+
+    /**
+     * I pezzi da leggere divisi in frasi (una richiesta alla voce per frase): cosi' la lettura si puo' mettere in pausa
+     * e riprendere dalla frase interrotta. Spariscono i pezzi senza lettere o cifre.
+     */
+    fun frasiDaLeggere(parti: List<Pair<String, String>>): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        for ((lingua, testo) in parti) {
+            for (riga in testo.split('\n')) {
+                val pezzi = if (lingua == "ja") riga.split(FINE_FRASE_JA) else riga.split(FINE_FRASE_IT)
+                pezzi.map { it.trim() }.filter { p -> p.any { it.isLetterOrDigit() } }.forEach { out.add(lingua to it) }
+            }
+        }
+        return out
+    }
+
     private val NOME_GOOGLE = Regex("^[a-z]{2,3}-[a-z]{2}-x-([a-z0-9]+)-(local|network)$", RegexOption.IGNORE_CASE)
 
     /** Nome leggibile di una voce: ja-jp-x-htm-local -> "Voce HTM", ja-JP-language -> "Predefinita". */

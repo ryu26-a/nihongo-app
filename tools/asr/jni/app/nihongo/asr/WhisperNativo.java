@@ -10,6 +10,7 @@ public final class WhisperNativo {
     public static native byte[] info(long h);
     public static native byte[] trascrivi(long h, ByteBuffer pcm, int n, int threads, int beam, float sogliaVad,
                                           int silenzioMs, float maxParlatoS, int unisciMs, float maxGruppoS);
+    public static native byte[] ascolta(long h, ByteBuffer pcm, int n, int threads, String lingue, String preferita);
     public static native int progresso(long h);
     public static native void annulla(long h);
     public static native byte[] errore(long h);

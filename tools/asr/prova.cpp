@@ -3,6 +3,10 @@
 //            [--soglia 0.5] [--silenzio 100] [--parlato 15] [--unisci 300] [--gruppo 10]
 // Scrive in r.tsv: righe "S<TAB>t0<TAB>t1<TAB>p<TAB>testo" (segmenti), "V<TAB>t0<TAB>t1" (parlato del VAD)
 // e "#" con le misure (tempi, passate dell'encoder).
+//
+// Microfono (italiano e giapponese, come nell'app): prova --modello m.bin --vad vad.bin --voce lista.tsv --out r.tsv
+// lista.tsv: una riga per audio "nome<TAB>file.wav<TAB>preferita" (preferita: it, ja o -). In r.tsv una riga per
+// audio: "nome<TAB>lingue<TAB>sicurezza<TAB>ms<TAB>passate<TAB>testo" (lingue dei tratti unite da +).
 #include "asr_core.h"
 
 #include <chrono>
@@ -53,14 +57,67 @@ static bool leggi_wav(const std::string & path, std::vector<float> & out) {
     return false;
 }
 
+// Il microfono, un audio dopo l'altro con lo stesso modello aperto (come nell'app durante una lezione).
+static int voce(nasr::Trascrittore & t, const std::string & lista, const std::string & out, int threads) {
+    std::ifstream f(lista);
+    if (!f) {
+        std::fprintf(stderr, "non riesco a leggere %s\n", lista.c_str());
+        return 1;
+    }
+    FILE * o = std::fopen(out.c_str(), "w");
+    if (!o) return 1;
+    std::string riga;
+    double totale = 0;
+    int quanti = 0;
+    while (std::getline(f, riga)) {
+        if (riga.empty() || riga[0] == '#') continue;
+        const size_t a = riga.find('\t');
+        const size_t b = a == std::string::npos ? a : riga.find('\t', a + 1);
+        if (b == std::string::npos) continue;
+        const std::string nome = riga.substr(0, a), wav = riga.substr(a + 1, b - a - 1), pref = riga.substr(b + 1);
+        std::vector<float> pcm;
+        if (!leggi_wav(wav, pcm)) {
+            std::fprintf(stderr, "non riesco a leggere %s\n", wav.c_str());
+            continue;
+        }
+        nasr::OpzioniVoce ov;
+        ov.threads = threads;
+        ov.preferita = pref == "-" ? "" : pref;
+        nasr::EsitoVoce e;
+        if (!t.ascolta(pcm.data(), static_cast<int>(pcm.size()), ov, [] { return false; }, e)) {
+            std::fprintf(stderr, "%s: errore %s\n", nome.c_str(), e.errore.c_str());
+            std::fprintf(o, "%s\t-\t0\t0\t0\t\n", nome.c_str());
+            continue;
+        }
+        std::string lingue, testo;
+        for (const auto & d : e.detti) {
+            lingue += (lingue.empty() ? "" : "+") + d.lingua;
+            testo += (testo.empty() ? "" : " ") + d.testo;
+        }
+        for (char & c : testo) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+        const float sicura = e.detti.empty() ? 0.0f : e.detti[0].p_lingua;
+        std::fprintf(o, "%s\t%s\t%.3f\t%.0f\t%d\t%s\n", nome.c_str(), lingue.empty() ? "-" : lingue.c_str(), sicura,
+                     e.ms_totale, e.passate, testo.c_str());
+        std::fprintf(stderr, "%-14s %4.1f s audio  %5.0f ms (vad %.0f, lingua %.0f, testo %.0f, %d passate)  [%s %.2f] %s\n",
+                     nome.c_str(), pcm.size() / 16000.0, e.ms_totale, e.ms_vad, e.ms_lingua, e.ms_testo, e.passate,
+                     lingue.c_str(), sicura, testo.c_str());
+        totale += e.ms_totale;
+        ++quanti;
+    }
+    std::fclose(o);
+    std::fprintf(stderr, "fatto: %d audio, %.1f s in tutto, media %.0f ms\n", quanti, totale / 1000, quanti ? totale / quanti : 0.0);
+    return 0;
+}
+
 int main(int argc, char ** argv) {
-    std::string modello, vad, audio, out = "risultato.tsv";
+    std::string modello, vad, audio, lista, out = "risultato.tsv";
     nasr::Opzioni o;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string k = argv[i], v = argv[i + 1];
         if (k == "--modello") modello = v;
         else if (k == "--vad") vad = v;
         else if (k == "--audio") audio = v;
+        else if (k == "--voce") lista = v;
         else if (k == "--out") out = v;
         else if (k == "--beam") o.beam = std::atoi(v.c_str());
         else if (k == "--threads") o.threads = std::atoi(v.c_str());
@@ -75,7 +132,7 @@ int main(int argc, char ** argv) {
         }
     }
     std::vector<float> pcm;
-    if (!leggi_wav(audio, pcm)) {
+    if (lista.empty() && !leggi_wav(audio, pcm)) {
         std::fprintf(stderr, "non riesco a leggere %s\n", audio.c_str());
         return 1;
     }
@@ -88,6 +145,7 @@ int main(int argc, char ** argv) {
     }
     const double ms_apri = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     std::fprintf(stderr, "modello: %s (aperto in %.0f ms)\n", t.info().c_str(), ms_apri);
+    if (!lista.empty()) return voce(t, lista, out, o.threads);
 
     int ultimo = -1;
     nasr::Esito e;

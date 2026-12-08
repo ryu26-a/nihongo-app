@@ -76,6 +76,16 @@ public class ProvaJni {
         byte[] r3 = WhisperNativo.trascrivi(h, pcm, 16000 * 5, 2, 0, 0.5f, 100, 15f, 300, 10f);
         check(r3 != null, "si riparte dopo l'annullamento");
         check(s(WhisperNativo.registro()).length() > 100, "registro di whisper.cpp raccolto");
+
+        // microfono: italiano e giapponese (con un modello multilingue; i modelli "for-tests" non dicono nulla di sensato)
+        byte[] v = WhisperNativo.ascolta(h, pcm, Math.min(n, 16000 * 20), 2, "it,ja", "ja");
+        check(v != null && s(v).startsWith("# audio_s="), "ascolta: risultato (" + (v == null ? s(WhisperNativo.errore(h)) : s(v).split("\n")[0]) + ")");
+        check(WhisperNativo.ascolta(h, ByteBuffer.allocate(16), 4, 2, "it,ja", "") == null, "ascolta: buffer non diretto rifiutato");
+        check(WhisperNativo.ascolta(h, pcm, 16000, 2, "xx,yy", "") == null && s(WhisperNativo.errore(h)).contains("lingua"),
+              "ascolta: lingue sconosciute rifiutate (" + s(WhisperNativo.errore(h)) + ")");
+        final ByteBuffer muto = ByteBuffer.allocateDirect(16000 * 3 * 4).order(ByteOrder.nativeOrder());
+        byte[] v2 = WhisperNativo.ascolta(h, muto, 16000 * 3, 2, "it,ja", "");
+        check(v2 != null && s(v2).contains("passate=0") && !s(v2).contains("\nD\t"), "ascolta: silenzio = niente detto, nessuna passata");
         WhisperNativo.chiudi(h);
         WhisperNativo.chiudi(0);
         System.out.println(fails == 0 ? "JNI: tutto bene" : "JNI: " + fails + " problemi");

@@ -1,4 +1,5 @@
-// Trascrizione dell'audio degli episodi con whisper.cpp (modello Anime Whisper), sul telefono.
+// Trascrizione con whisper.cpp, sul telefono: l'audio degli episodi (modello Anime Whisper) e quello che dice
+// Giuseppe al microfono (un Whisper multilingue, italiano e giapponese anche nella stessa frase).
 // Questo file non sa nulla di Android: lo usano sia il ponte JNI dell'app sia il banco di prova
 // (tools/asr/prova.cpp), cosi' quello che si prova in CI e' lo stesso codice che gira sul Pixel.
 //
@@ -53,6 +54,39 @@ struct Esito {
 // la stessa forma la legge SottotitoliAudio.leggi() in Java, nell'app e nel banco di prova.
 std::string in_tsv(const Esito & e, double durata_s);
 
+// --- Microfono: quello che dice Giuseppe, in italiano o in giapponese, anche mescolati ---
+
+// Un tratto di parlato detto al microfono (di solito uno solo per turno).
+struct Detto {
+    int64_t t0 = 0;        // ms nell'audio registrato
+    int64_t t1 = 0;        // ms
+    std::string lingua;    // codice di whisper ("it", "ja"): fra le lingue ammesse, quella scelta per questo tratto
+    float p_lingua = 0;    // quanto il modello e' sicuro della lingua, fra le sole lingue ammesse (0..1)
+    float p = 0;           // probabilita' media dei token di testo (0..1)
+    std::string testo;
+};
+
+struct OpzioniVoce {
+    int threads = 4;
+    std::vector<std::string> lingue{"it", "ja"};  // fra quali lingue scegliere
+    std::string preferita;        // la lingua che Misaki si aspetta: vince quando il modello e' incerto
+    float incerto = 0.65f;        // sotto questa sicurezza (fra le lingue ammesse) si prende la preferita
+    float soglia_vad = 0.5f;
+    int silenzio_vad_ms = 300;
+    int unisci_ms = 2000;         // pause piu' corte di cosi' restano nello stesso tratto...
+    float max_tratto_s = 25.0f;   // ...che pero' sta sempre in una finestra dell'encoder (30 s)
+};
+
+struct EsitoVoce {
+    std::vector<Detto> detti;
+    int passate = 0;              // passate dell'encoder (due per tratto: lingua e testo)
+    double ms_vad = 0, ms_lingua = 0, ms_testo = 0, ms_totale = 0;
+    std::string errore;
+};
+
+// Righe "D<TAB>t0<TAB>t1<TAB>lingua<TAB>p_lingua<TAB>p<TAB>testo" e le misure in "#": le legge VoceMicrofono in Java.
+std::string in_tsv(const EsitoVoce & e, double durata_s);
+
 // Toglie in fondo a s l'inizio di un carattere UTF-8 rimasto a meta' (whisper lavora a pezzi di byte:
 // se si ferma a meta' di un kanji, il pezzo finale non e' testo valido).
 void togli_coda_monca(std::string & s);
@@ -72,6 +106,13 @@ public:
                    const std::function<void(float)> & progresso,
                    const std::function<bool()> & annulla,
                    Esito & esito);
+
+    // Quello che e' stato detto al microfono (pcm come sopra): il VAD trova i tratti di parlato, per ognuno il modello
+    // sceglie la lingua fra o.lingue (una passata dell'encoder) e poi lo trascrive in quella lingua (un'altra).
+    // Niente parlato = esito vuoto, non un errore. annulla() == true ferma il lavoro.
+    bool ascolta(const float * pcm, int n, const OpzioniVoce & o,
+                 const std::function<bool()> & annulla,
+                 EsitoVoce & esito);
 
     // Descrizione del modello caricato (tipo, strati, quantizzazione), per i registri.
     std::string info() const;

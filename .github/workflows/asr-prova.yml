@@ -1,8 +1,11 @@
-name: Prova trascrizione (Anime Whisper)
+name: Prova trascrizione (Anime Whisper e microfono)
 
-# Banco di prova dei sottotitoli dall'audio: si lancia a mano, non tocca le release.
-# Stesso codice C++ dell'app (app/src/main/cpp/asr_core.cpp) e stesso post-processing Java
-# (SottotitoliAudio), su un audio di prova con testo e tempi noti e su qualche campione vero.
+# Banco di prova di whisper.cpp nell'app: non tocca le release. Stesso codice C++ dell'app
+# (app/src/main/cpp/asr_core.cpp).
+# - Microfono (sempre): un solo tasto per italiano e giapponese, su frasi sintetiche (Pico per l'italiano,
+#   OpenJTalk per il giapponese, frasi miste e con l'accento italiano), con i Whisper multilingue.
+# - Sottotitoli (solo lanciandolo a mano): Anime Whisper con lo stesso post-processing Java (SottotitoliAudio),
+#   su un audio di prova con testo e tempi noti e su qualche campione vero.
 
 on:
   workflow_dispatch:
@@ -43,7 +46,7 @@ jobs:
 
       - name: Attrezzi
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q ninja-build ffmpeg >/dev/null
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build ffmpeg libttspico-utils >/dev/null
           pip install -q numpy pyopenjtalk
 
       - name: Compila il banco di prova
@@ -54,7 +57,8 @@ jobs:
           javac --release 8 -Xlint:-options -encoding UTF-8 -d build/coretest app/src/main/java/app/nihongo/core/*.java
           javac --release 8 -Xlint:-options -encoding UTF-8 -cp build/coretest -d build/asr-java tools/asr/Valuta.java
 
-      - name: Audio di prova
+      - name: Audio di prova (sottotitoli)
+        if: github.event_name == 'workflow_dispatch'
         run: |
           python3 tools/asr/audio_prova.py prova
           mkdir -p prova/vero
@@ -82,21 +86,49 @@ jobs:
           mkdir -p m
           python3 - <<'EOF'
           import json, urllib.request
-          for repo in ("Aratako/anime-whisper-ggml", "kotoba-tech/kotoba-whisper-v2.0-ggml"):
+          # per i Whisper di ggerganov solo i file che interessano al microfono (l'elenco intero e' lunghissimo)
+          voce = ("ggml-small-q8_0.bin", "ggml-small.bin", "ggml-medium-q8_0.bin", "ggml-large-v3-turbo-q8_0.bin")
+          for repo in ("Aratako/anime-whisper-ggml", "kotoba-tech/kotoba-whisper-v2.0-ggml", "ggerganov/whisper.cpp"):
               info = json.load(urllib.request.urlopen(f"https://huggingface.co/api/models/{repo}"))
               print(repo, "commit", info.get("sha"))
               tree = json.load(urllib.request.urlopen(f"https://huggingface.co/api/models/{repo}/tree/main"))
               for f in tree:
+                  if repo == "ggerganov/whisper.cpp" and f["path"] not in voce:
+                      continue
                   lfs = f.get("lfs") or {}
                   print(f"  {f['path']:45} {f.get('size', 0):>12}  {lfs.get('oid', '')}")
           EOF
           get() { curl -fsSL --retry 3 -o "m/$1" "$2" && ls -la "m/$1" || echo "manca: $2"; }
-          # revisione fissa: e' la stessa che scarica l'app
-          get anime-q8_0.bin https://huggingface.co/Aratako/anime-whisper-ggml/resolve/35b467f144c62a3ab2d84bfbb517d6af5135444a/ggml-anime-whisper-q8_0.bin
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            # revisione fissa: e' la stessa che scarica l'app
+            get anime-q8_0.bin https://huggingface.co/Aratako/anime-whisper-ggml/resolve/35b467f144c62a3ab2d84bfbb517d6af5135444a/ggml-anime-whisper-q8_0.bin
+          fi
+          for v in small-q8_0 medium-q8_0 large-v3-turbo-q8_0; do
+            get $v.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-$v.bin
+          done
           cp whisper.cpp/models/for-tests-silero-v6.2.0-ggml.bin m/vad.bin
-          sha256sum m/*.bin
+          sha256sum m/*.bin; ls -l m
 
-      - name: Prove
+      - name: Prove (microfono italiano e giapponese)
+        run: |
+          set +e
+          mkdir -p out
+          python3 tools/asr/voce_prova.py genera voce
+          T=$(nproc)
+          # Sul Pixel una passata dell'encoder grande (Anime Whisper = stesso encoder di large-v3-turbo) dura ~5,5 s:
+          # con il tempo di turbo qui si stima quello degli altri sul telefono.
+          for v in small-q8_0 medium-q8_0 large-v3-turbo-q8_0; do
+            [ -f m/$v.bin ] || { echo "salto $v: manca il modello"; continue; }
+            echo "=== $v ==="
+            ./build/asr/prova --modello m/$v.bin --vad m/vad.bin --voce voce/lista.tsv --out out/voce-$v.tsv --threads $T 2> out/voce-$v.log
+            grep -E "^modello:|^fatto:| s audio " out/voce-$v.log | cut -c1-220
+            python3 tools/asr/voce_prova.py valuta voce out/voce-$v.tsv $v
+            echo
+          done
+          exit 0
+
+      - name: Prove (sottotitoli)
+        if: github.event_name == 'workflow_dispatch'
         run: |
           set +e
           mkdir -p out
@@ -128,4 +160,5 @@ jobs:
           path: |
             out/
             prova/verita.tsv
+            voce/verita.tsv
           retention-days: 14

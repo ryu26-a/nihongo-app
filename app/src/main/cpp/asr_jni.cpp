@@ -120,6 +120,41 @@ JNIEXPORT jbyteArray JNICALL Java_app_nihongo_asr_WhisperNativo_trascrivi(
     return byte_utf8(env, nasr::in_tsv(e, n / 16000.0));
 }
 
+// Quello che Giuseppe ha detto al microfono. pcm come sopra; lingue: codici separati da virgola ("it,ja");
+// preferita: la lingua che Misaki si aspetta ("" = nessuna), scelta quando il modello e' incerto.
+JNIEXPORT jbyteArray JNICALL Java_app_nihongo_asr_WhisperNativo_ascolta(
+        JNIEnv * env, jclass, jlong h, jobject pcm, jint n, jint threads, jstring lingue, jstring preferita) {
+    Maniglia * m = maniglia(h);
+    if (!m) return nullptr;
+    m->stop = false;
+    m->millesimi = 0;
+    m->errore.clear();
+    const auto * dati = static_cast<const float *>(env->GetDirectBufferAddress(pcm));
+    const jlong cap = env->GetDirectBufferCapacity(pcm);
+    if (!dati || n < 0 || cap < static_cast<jlong>(n) * 4) {
+        m->errore = "buffer audio non valido";
+        return nullptr;
+    }
+    nasr::OpzioniVoce o;
+    o.threads = threads;
+    o.lingue.clear();
+    const std::string elenco = stringa(env, lingue);
+    for (size_t a = 0; a <= elenco.size();) {
+        size_t z = elenco.find(',', a);
+        if (z == std::string::npos) z = elenco.size();
+        if (z > a) o.lingue.push_back(elenco.substr(a, z - a));
+        a = z + 1;
+    }
+    o.preferita = stringa(env, preferita);
+    nasr::EsitoVoce e;
+    const bool ok = m->t.ascolta(dati, n, o, [m]() { return m->stop.load(); }, e);
+    if (!ok) {
+        m->errore = e.errore;
+        return nullptr;
+    }
+    return byte_utf8(env, nasr::in_tsv(e, n / 16000.0));
+}
+
 JNIEXPORT jint JNICALL Java_app_nihongo_asr_WhisperNativo_progresso(JNIEnv *, jclass, jlong h) {
     Maniglia * m = maniglia(h);
     return m ? m->millesimi.load() : 0;

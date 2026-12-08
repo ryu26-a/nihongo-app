@@ -1,5 +1,20 @@
 # Versioni
 
+## 0.2 (08/12/2026 · sottotitoli dall'audio)
+
+- Per gli episodi senza sottotitoli giapponesi, nella scheda dell'episodio c'è **«Genera i sottotitoli dall'audio»**:
+  l'app ascolta l'episodio con **Anime Whisper**, un riconoscimento vocale addestrato proprio sulle voci in stile anime,
+  e scrive i sottotitoli giapponesi **sul telefono, senza internet**. Poi l'episodio si guarda e si studia come gli
+  altri (parole da toccare, kanji, «Interrogami»).
+- Il modello (818 MB) si scarica una volta sola, dalla scheda dell'episodio o da Impostazioni › Episodi (meglio col
+  Wi-Fi). Prima di usarlo l'app controlla che il file sia identico all'originale.
+- Lavora in sottofondo con una notifica: avanzamento, tempo che manca, «Annulla». Puoi usare il telefono intanto
+  (lavora a pieno e si scalda). Se si interrompe, la volta dopo riprende dai pezzi già fatti.
+- I sottotitoli generati sono segnati «generati» e possono avere qualche parola sbagliata: Misaki lo sa e, quando ti
+  interroga, corregge le battute che non tornano.
+- Scelta fatta con prove vere prima di costruire: battuta per battuta Anime Whisper ha sbagliato il 4,4% dei caratteri
+  sull'audio di prova, mentre ascoltando 30 secondi alla volta saltava frasi e scriveva caratteri strani (57%).
+
 ## 0.2 (07/12/2026 · Misaki ti interroga sugli episodi)
 
 - Nel player, in alto, **«Interrogami»**: il video si ferma e Misaki ti fa domande sulle battute che hai visto

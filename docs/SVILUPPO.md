@@ -10,8 +10,9 @@ e l'elenco delle frasi salvate. Le bozze delle schermate approvate da Giuseppe s
 - App Android vera (Kotlin + Compose), stesso metodo del Salvadanaio: APK da GitHub Actions, Obtainium.
 - Gli episodi li carica Giuseppe (file .mkv / .mp4 con audio giapponese). Nessun servizio di streaming:
   i video protetti (Crunchyroll, Netflix, YouTube) non si possono leggere da un'altra app.
-- Se il file non ha sottotitoli giapponesi, in futuro l'app li generera' dall'audio con un riconoscimento vocale che
-  gira sul telefono; Claude poi lavorera' solo sul testo. Le battute generate saranno segnate come "automatiche".
+- Se il file non ha sottotitoli giapponesi, l'app li genera dall'audio con un riconoscimento vocale che gira sul
+  telefono (Anime Whisper, dal 08/12/2026); Claude poi lavora solo sul testo. Le battute generate sono segnate come
+  "generati".
 - Centro dell'app: l'insegnante **Misaki-sensei** (美咲), donna, giapponese standard cortese (です/ます),
   carattere a meta' tra estrema pazienza ed estremo rigore. Tiene memoria dei progressi per decidere se andare
   avanti o fermarsi ad approfondire.
@@ -39,7 +40,8 @@ e l'elenco delle frasi salvate. Le bozze delle schermate approvate da Giuseppe s
   (kana/kanji, furigana allineati sopra i soli kanji), `Progress` (la regola avanti/fermati), `Curriculum` (le 18 tappe;
   gli id non si cambiano mai: sono le chiavi del quaderno), `KanjiCard`/`KanjiData` (schede e cartelli da
   `assets/kanji`), `KanjiSrs` (ripasso dilazionato), `KanjiQuiz` (domande), `KanjiCount` (frequenze negli episodi),
-  `Romaji`.
+  `Romaji`, `SottotitoliAudio` (dal testo del modello alle battute: pulizia, frasi inventate, tempi agganciati al
+  parlato, battute lunghe spezzate), `Ricampionatore` (sinc a finestra, a flusso), `TagliAudio` (pezzi nei silenzi).
 - `ai/`: `Claude` (chiamata alle API), `Misaki` (personaggio, formato, data e ora), `Significati` (parola toccata, Haiku, cache),
   `SchedaKanji` (schede dei kanji degli episodi preparate da Claude Sonnet, controllate e salvate),
   `Parlato` (righe giapponesi da leggere ad alta voce, nomi leggibili delle voci; senza Android, `ParlatoTest`).
@@ -48,6 +50,10 @@ e l'elenco delle frasi salvate. Le bozze delle schermate approvate da Giuseppe s
   `files/libreria.json`, battute in `files/sottotitoli/<id>_ja.json` e `_tr.json`, copertine in `files/copertine/`).
 - `media/`: `Importer` (permesso persistente sul file, durata, analisi .mkv, copertina, sottotitoli da file),
   `Giapponese` (Kuromoji: parole, letture, tipo in italiano), `VoceCheck` (controllo voce), `VoceMisaki` (la voce di Misaki).
+- `asr/` (sottotitoli dall'audio): `WhisperNativo` (funzioni native, controllo della CPU prima di caricare la libreria),
+  `AudioEpisodio` (MediaExtractor+MediaCodec → mono 16 kHz float in un file), `ModelloAsr` (scaricamento con
+  DownloadManager, verifica SHA-256, VAD dall'APK), `TrascrizioneService` (servizio in primo piano, pezzi, ripresa).
+  Codice nativo in `app/src/main/cpp/` (`asr_core` senza Android, `asr_jni`, `CMakeLists.txt`).
 - `ui/`: `Theme` (colori `Pal`), `App` (schede + schermate sopra: percorso e player), `Components`.
 - `ui/screens/`: `SenseiScreen` (+ `SenseiViewModel`), `PercorsoScreen`, `LibreriaScreen` (+ `LibreriaViewModel`),
   `PlayerScreen`, `Placeholders` (Ripasso: elenco frasi salvate), `ImpostazioniScreen`.
@@ -153,13 +159,51 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
 - `tools/demo/episodio_prova.py`: episodio legale di un minuto (OpenJTalk via `pip install pyopenjtalk`, due scene,
   sottotitoli jpn + ita come testo nell'MKV) per provare l'app.
 
+## Sottotitoli dall'audio (08/12/2026)
+
+- Richiesta: "procediamo con Whisper, e se c'e' di meglio valutiamolo". Valutati: Whisper large-v3/turbo,
+  kotoba-whisper v2 (Whisper distillato per il giapponese), ReazonSpeech k2 v2 e Parakeet TDT-CTC 0.6B ja (via
+  sherpa-onnx o whisper.cpp), Anime Whisper. Sul parlato da anime (scheda di Anime Whisper, 5 giochi mai visti,
+  CER): Anime Whisper 13,0%, whisper-large-v3 16,5%, Parakeet ja 18,6%, kotoba v2 18,8%, ReazonSpeech nemo v2 23,6%.
+  Scelto **Anime Whisper** (litagin, MIT; kotoba-whisper-v2.0 riaddestrato su ~5.300 ore di voci in stile anime),
+  conversione ggml di Aratako, **q8_0** (818 MB): su ARM i pesi Q8_0/Q4_0 hanno i kernel veloci (riordino
+  4x8 con i8mm e tinyBLAS di llamafile), Q5_0 no.
+- **Banco di prova** (`tools/asr/`, workflow "Prova trascrizione", si avvia da solo ai push su `lavoro` che toccano
+  `tools/asr/**`): stesso `asr_core.cpp` dell'app e stesso `SottotitoliAudio`, su un audio sintetico con testo e tempi
+  noti (`audio_prova.py`, OpenJTalk, 33 battute, musica sotto e intermezzo di sola musica) e su 4 campioni veri.
+  `Valuta.java` misura CER, battute coperte, battute inventate, scarti dei tempi. Risultati del primo giro (q8_0):
+  finestre di 30 s con VAD e tempi del modello (come fa whisper.cpp) → **CER 57%**, 3 soli segmenti, caratteri
+  strani in testa ("mammH回揚…", il problema noto della conversione) e frasi saltate; senza tempi 53%; kotoba con i
+  tempi 62% e tempi sballati. **Una battuta del VAD alla volta, finestra intera dell'encoder → CER 4,4%**, nessuna
+  frase inventata, tempi dal VAD. Con la finestra dell'encoder accorciata (audio_ctx) il modello si ripete e inventa
+  (kotoba 156%): scartato.
+- Quindi `asr_core` lavora cosi': Silero VAD (v6.2.0, dentro l'APK) → tratti di parlato vicini raggruppati (pausa
+  < `UNISCI_MS`, gruppo <= `MAX_GRUPPO_S`) → ogni gruppo da solo a whisper, `no_timestamps`, `single_segment`,
+  niente prompt e niente contesto (la scheda del modello avverte che con un prompt inventa). Ogni gruppo costa una
+  passata intera dell'encoder (come 30 s di audio, anche se dura 2 s): raggruppare di piu' = piu' veloce.
+- Libreria nativa: whisper.cpp v1.9.6 (commit fissato in `build.yml`, scaricato in `third_party/`), statico, solo
+  CPU, `-march=armv8.6-a+dotprod+i8mm+fp16` (il Tensor G5 e' Armv9.2), **OpenMP acceso e incorporato**
+  (`-static-openmp`: senza OpenMP ggml crea e distrugge i thread a ogni calcolo e il VAD, un calcolo ogni 32 ms di
+  audio, diventa lentissimo), pagine da 16 KB. `WhisperNativo` legge `/proc/cpuinfo` prima di caricarla.
+  Il JNI non richiama mai Java: avanzamento letto a intervalli, annullamento con un flag atomico, testi come byte UTF-8.
+  `tools/asr/jni/ProvaJni.java` prova il ponte sul computer (stesso `CMakeLists.txt` compilato per Linux).
+- Nell'app: `TrascrizioneService` decodifica l'audio (cache), lo divide in pezzi di ~4 minuti tagliati nel punto piu'
+  quieto, trascrive un pezzo alla volta salvando il risultato (ripresa dopo un'interruzione), poi
+  `SottotitoliAudio.costruisci` + `unisciPezzi` → `Libreria.salvaBattute(id, "ja")`, `subOrigine = "generati"`.
+  Rileggendo il file i generati restano. Misaki riceve "(sottotitoli generati dall'audio)" e corregge le battute
+  che non tornano.
+- Da verificare sul Pixel: la velocita' (sul runner di GitHub, un core x86, ~24 s a passata; sul Tensor G5 con i8mm
+  la stima e' 4-6 s a passata), il calore, i codec audio dei file veri (AC3/DTS potrebbero non avere un decoder).
+
 ## Prossimi passi
 
-1. **Whisper sul telefono** per l'ascolto senza internet (e senza Google), poi per i sottotitoli.
+1. Misurare sul telefono i sottotitoli dall'audio (tempo per episodio, qualita' sugli anime veri) e regolare
+   raggruppamento e thread.
 2. Kanji: eventuali ritocchi dopo l'uso vero (velocita' dei nuovi, gruppi, trucchi).
-3. **Generazione dei sottotitoli** dall'audio degli episodi (Whisper).
-4. **Ripasso** con ripetizione dilazionata (flashcard dalle frasi salvate, voce originale dall'episodio).
-5. Possibili: traccia di sottotitoli interna agli .mp4 (tx3g), schermo intero orizzontale nel player.
+3. **Ripasso** con ripetizione dilazionata (flashcard dalle frasi salvate, voce originale dall'episodio).
+4. Possibili: traccia di sottotitoli interna agli .mp4 (tx3g), schermo intero orizzontale nel player.
+5. Risposte a voce senza Google: con Anime Whisper ogni risposta costerebbe una passata intera (secondi di attesa) e il
+   modello tende a "correggere" verso il giapponese degli anime: per ora resta il riconoscimento di Google.
 
 ## Note pratiche per chi riprende
 
@@ -172,3 +216,7 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   funziona `gh api repos/ryu26-a/nihongo-app/releases/assets/<id> -H "Accept: application/octet-stream" > n.apk`
   (l'id dell'asset da `gh api repos/ryu26-a/nihongo-app/releases/tags/<tag>`). Il digest sha256 e' nella stessa risposta.
 - Due APK possono avere la stessa dimensione al byte anche se diversi (allineamento interno): si confronta il digest.
+- Gli artefatti dei workflow non si scaricano da una sessione di Claude (blob storage bloccato dal proxy): i risultati
+  del banco di prova si leggono dal log (`gh run view <id> --log`), che li stampa tutti.
+- Un push su `lavoro` che tocca `tools/asr/**` fa partire il banco di prova (lungo: 30-60 minuti su 2 core).
+- Hugging Face non e' raggiungibile dalla sessione di Claude (403): i modelli si provano solo in GitHub Actions.

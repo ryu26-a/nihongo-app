@@ -182,19 +182,28 @@ object AudioEpisodio {
                     val b = buf.order(ByteOrder.nativeOrder())
                     val fotogrammi = if (inFloat) info.size / 4 / canali else info.size / 2 / canali
                     if (mono.size < fotogrammi) mono = FloatArray(fotogrammi)
+                    // 5.1 e 7.1 (ordine di Android: FL FR FC LFE ...): la voce sta nel canale centrale, quindi
+                    // conta di piu'; i bassi e i canali dietro (musica, effetti) restano fuori
+                    val pesi = FloatArray(canali) { 1f / canali }
+                    if (canali >= 6) {
+                        pesi.fill(0f)
+                        pesi[0] = 0.2f
+                        pesi[1] = 0.2f
+                        pesi[2] = 0.6f
+                    }
                     if (inFloat) {
                         val fb = b.asFloatBuffer()
                         for (f in 0 until fotogrammi) {
                             var s = 0f
-                            for (c in 0 until canali) s += fb.get(f * canali + c)
-                            mono[f] = s / canali
+                            for (c in 0 until canali) s += fb.get(f * canali + c) * pesi[c]
+                            mono[f] = s
                         }
                     } else {
                         val sb = b.asShortBuffer()
                         for (f in 0 until fotogrammi) {
-                            var s = 0
-                            for (c in 0 until canali) s += sb.get(f * canali + c)
-                            mono[f] = s / (32768f * canali)
+                            var s = 0f
+                            for (c in 0 until canali) s += sb.get(f * canali + c) * pesi[c]
+                            mono[f] = s / 32768f
                         }
                     }
                     val r = ric ?: Ricampionatore(hz, HZ).also { ric = it }

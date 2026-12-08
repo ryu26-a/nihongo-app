@@ -59,7 +59,7 @@ fun rememberStatoModello(versione: Int = 0): State<ModelloAsr.Stato> {
     return stato
 }
 
-private fun mb(b: Long) = (b + 524288) / 1048576
+private fun mb(b: Long) = (b + 500_000) / 1_000_000
 
 /** Riga di stato del modello, con la barra mentre si scarica. */
 @Composable

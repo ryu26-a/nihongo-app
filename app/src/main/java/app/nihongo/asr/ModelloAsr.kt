@@ -13,16 +13,21 @@ import java.security.MessageDigest
  */
 object ModelloAsr {
     class Info(val nome: String, val file: String, val url: String, val byte: Long, val sha256: String) {
-        val mb: Long get() = (byte + 524288) / 1048576
+        /** In MB "da telefono" (1 MB = 1.000.000 byte), come li mostra Android. */
+        val mb: Long get() = (byte + 500_000) / 1_000_000
     }
 
-    /** Anime Whisper (litagin, MIT), da kotoba-whisper-v2.0; conversione ggml di Aratako. */
+    /**
+     * Anime Whisper (litagin, MIT), da kotoba-whisper-v2.0; conversione ggml di Aratako, quantizzata a 8 bit:
+     * quasi la stessa precisione dell'originale, e sui core del Pixel (i8mm) e' anche la piu' veloce.
+     * Revisione e impronta fissate: se su Hugging Face il file cambiasse, l'app se ne accorge e non lo usa.
+     */
     val ANIME = Info(
         nome = "Anime Whisper",
         file = "anime-whisper-q8_0.bin",
-        url = "https://huggingface.co/Aratako/anime-whisper-ggml/resolve/REVISIONE/ggml-anime-whisper-q8_0.bin",
-        byte = 0L,
-        sha256 = "",
+        url = "https://huggingface.co/Aratako/anime-whisper-ggml/resolve/35b467f144c62a3ab2d84bfbb517d6af5135444a/ggml-anime-whisper-q8_0.bin",
+        byte = 818_305_955L,
+        sha256 = "6a04b7460bdcf2a16aa568c96dd670070abe553936c82fbbff86fc41d02ac3f3",
     )
     val attuale: Info get() = ANIME
 
@@ -71,6 +76,7 @@ object ModelloAsr {
     private fun firma(f: File) = "${attuale.sha256}|${f.length()}|${f.lastModified()}"
 
     /** Lo stato da mostrare. Non fa lavori lunghi (la verifica e' in verifica()). */
+    @Synchronized
     fun stato(ctx: Context): Stato {
         if (pronto(ctx)) return Stato.Pronto
         prefs(ctx).getString("errore", null)?.let { return Stato.Errore(it) }
@@ -115,6 +121,7 @@ object ModelloAsr {
     }
 
     /** Fa partire lo scaricamento con il gestore di Android (continua anche se l'app si chiude). */
+    @Synchronized
     fun scarica(ctx: Context) {
         annullaScaricamento(ctx)
         prefs(ctx).edit().remove("errore").remove("verificato").apply()
@@ -131,6 +138,7 @@ object ModelloAsr {
         prefs(ctx).edit().putLong("download", dm.enqueue(req)).apply()
     }
 
+    @Synchronized
     fun annullaScaricamento(ctx: Context) {
         val id = prefs(ctx).getLong("download", -1L)
         if (id >= 0) ctx.getSystemService(DownloadManager::class.java)?.remove(id)
@@ -138,6 +146,7 @@ object ModelloAsr {
         parziale(ctx).delete()
     }
 
+    @Synchronized
     fun elimina(ctx: Context) {
         annullaScaricamento(ctx)
         file(ctx).delete()
@@ -150,10 +159,12 @@ object ModelloAsr {
 
     /**
      * Se lo scaricamento e' finito, controlla dimensione e impronta e mette il file al suo posto.
-     * Lavoro lungo (legge tutto il file): fuori dal thread principale.
+     * Lavoro lungo (legge tutto il file): fuori dal thread principale. Una verifica alla volta.
      */
+    @Synchronized
     fun verifica(ctx: Context): Stato {
-        if (stato(ctx) !is Stato.DaVerificare) return stato(ctx)
+        val prima = stato(ctx)
+        if (prima !is Stato.DaVerificare) return prima
         val p = parziale(ctx)
         val id = prefs(ctx).getLong("download", -1L)
         val esito = when {
@@ -162,11 +173,10 @@ object ModelloAsr {
             sha256(p) != attuale.sha256 -> "Il file scaricato non corrisponde all'originale (impronta diversa): riprova."
             else -> null
         }
-        if (id >= 0) {
-            // si toglie dal gestore senza cancellare il file: remove() lo cancellerebbe
-            prefs(ctx).edit().remove("download").apply()
-        }
+        val dm = ctx.getSystemService(DownloadManager::class.java)
+        prefs(ctx).edit().remove("download").apply()
         if (esito != null) {
+            if (id >= 0) dm?.remove(id)
             p.delete()
             prefs(ctx).edit().putString("errore", esito).apply()
             return Stato.Errore(esito)
@@ -177,6 +187,8 @@ object ModelloAsr {
             p.copyTo(f, overwrite = true)
             p.delete()
         }
+        // via dall'elenco degli scaricamenti: il file al vecchio percorso non c'e' piu', quindi non si cancella nulla
+        if (id >= 0) dm?.remove(id)
         prefs(ctx).edit().putString("verificato", firma(f)).apply()
         return Stato.Pronto
     }

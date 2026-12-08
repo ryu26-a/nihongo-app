@@ -1,9 +1,10 @@
 # Nihongo - note di sviluppo
 
-Stato al 06/12/2026: versione 0.2. Funzionano la conversazione con Misaki-sensei con il quaderno dei progressi,
-la Libreria (episodi caricati da Giuseppe, sottotitoli dagli .mkv o da file), il player con furigana e parola toccata,
-e l'elenco delle frasi salvate. Le bozze delle schermate approvate da Giuseppe sono sulla tela
-"Nihongo — bozze app" su claude.ai.
+Stato al 08/12/2026: versione 0.2. Funzionano la conversazione con Misaki-sensei con il quaderno dei progressi (anche
+a voce, come colloquio), la Libreria (episodi caricati da Giuseppe, sottotitoli dagli .mkv, da file o **generati
+dall'audio sul telefono** con Anime Whisper), il player con furigana e parola toccata, la sezione Kanji (2136 jōyō),
+l'interrogazione sugli episodi e l'elenco delle frasi salvate. Le bozze delle schermate approvate da Giuseppe sono
+sulla tela "Nihongo — bozze app" su claude.ai.
 
 ## Decisioni prese con Giuseppe (06/12/2026)
 

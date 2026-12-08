@@ -96,7 +96,8 @@ fun SchedaSottotitoliAudio() {
     Text(
         "Per gli episodi senza sottotitoli giapponesi: ${ModelloAsr.attuale.nome} ascolta l'audio e li scrive, " +
             "sul telefono e senza internet. È un modello addestrato proprio sulle voci in stile anime. " +
-            "Ci vuole un po' (il telefono lavora a pieno e si scalda): puoi intanto usare altro, avvisa con una notifica.",
+            "Ci vuole un po' (il telefono lavora a pieno e si scalda): puoi intanto usare altro, avvisa con una notifica. " +
+            "Se il file non ha una traduzione, alla fine Claude la fa in italiano (serve internet).",
         color = Pal.Muted, fontSize = 12.sp, lineHeight = 17.sp,
     )
     val motivo = WhisperNativo.motivoNonDisponibile
@@ -244,7 +245,7 @@ fun SezioneSottotitoliAudio(ep: Episodio, onApriImpostazioni: () -> Unit) {
                 }
                 Text(
                     "Ascolta tutto l'episodio con il modello sul telefono: ci vuole un po' e il telefono si scalda. " +
-                        "Le parole possono avere qualche errore.",
+                        "Le parole possono avere qualche errore. Se manca la traduzione, alla fine la fa Claude in italiano.",
                     color = Pal.Muted, fontSize = 12.sp, lineHeight = 17.sp,
                 )
             }

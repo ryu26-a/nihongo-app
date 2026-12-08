@@ -102,4 +102,6 @@ dependencies {
     implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
 
     testImplementation("junit:junit:4.13.2")
+    // org.json vero nei test sulla JVM (quello di android.jar e' solo uno stub)
+    testImplementation("org.json:json:20240303")
 }

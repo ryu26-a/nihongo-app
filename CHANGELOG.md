@@ -1,5 +1,14 @@
 # Versioni
 
+## 0.2 (08/12/2026 · traduzione in italiano con Claude)
+
+- Gli episodi che hanno i sottotitoli giapponesi ma nessuna traduzione (per esempio quelli generati dall'audio) ora
+  hanno la **traduzione in italiano fatta da Claude**: parte da sola alla fine di «Genera i sottotitoli dall'audio»
+  e, per gli altri episodi, c'è «Traduci in italiano con Claude» nella scheda dell'episodio. Ogni traduzione ha i
+  tempi della sua battuta giapponese: nel player compare sotto, come quella dei file.
+- Usa il modello scelto per Misaki (Sonnet di base) e serve internet; costa qualche centesimo di crediti a episodio
+  (stima). Se non riesce, i sottotitoli giapponesi restano e la traduzione si riprova dalla scheda.
+
 ## 0.2 (08/12/2026 · sottotitoli dall'audio, colloquio a voce)
 
 - Per gli episodi senza sottotitoli giapponesi, nella scheda dell'episodio c'è **«Genera i sottotitoli dall'audio»**:

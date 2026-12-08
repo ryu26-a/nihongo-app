@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.nihongo.ai.TraduzioneEpisodio
 import app.nihongo.asr.TrascrizioneService
 import app.nihongo.asr.durataBreve
 import app.nihongo.data.Episodio
@@ -144,6 +145,28 @@ class LibreriaViewModel(app: Application) : AndroidViewModel(app) {
                 ep to "Non riesco a leggere il file: ${e.message ?: "errore"}"
             }
             metti(nuovo)
+            messaggio = msg
+        }
+    }
+
+    /** Traduzioni in italiano in corso (0..1), fatte da Claude per gli episodi che non ne hanno una. */
+    val traduzioni = mutableStateMapOf<String, Float>()
+
+    fun traduci(ep: Episodio) {
+        if (traduzioni.containsKey(ep.id)) return
+        traduzioni[ep.id] = 0f
+        viewModelScope.launch {
+            val msg = try {
+                val n = TraduzioneEpisodio.traduci(ctx, ep.id) { f -> traduzioni[ep.id] = f }
+                Libreria.trova(ctx, ep.id)?.let { metti(it) }
+                "Traduzione in italiano pronta: $n battute."
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                traduzioni.remove(ep.id)
+                throw e
+            } catch (e: Exception) {
+                "Traduzione non riuscita: ${e.message ?: "errore"}"
+            }
+            traduzioni.remove(ep.id)
             messaggio = msg
         }
     }
@@ -263,6 +286,7 @@ fun LibreriaScreen(onPlay: (String) -> Unit, onInterroga: (Episodio) -> Unit, on
                         ep = ep,
                         avanzamento = vm.analisi[ep.id],
                         lavoro = lavoro?.takeIf { it.episodioId == ep.id && it.inCorso },
+                        traduzione = vm.traduzioni[ep.id],
                         onClick = {
                             when (ep.stato) {
                                 "pronto" -> onPlay(ep.id)
@@ -277,7 +301,9 @@ fun LibreriaScreen(onPlay: (String) -> Unit, onInterroga: (Episodio) -> Unit, on
         }
     }
 
-    menu?.let { ep ->
+    menu?.let { m ->
+        // sempre l'episodio aggiornato (traduzione o sottotitoli possono arrivare mentre la scheda e' aperta)
+        val ep = vm.episodi.firstOrNull { it.id == m.id } ?: m
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(onDismissRequest = { menu = null }, sheetState = sheet, containerColor = Pal.Surface) {
             Column(
@@ -337,6 +363,21 @@ fun LibreriaScreen(onPlay: (String) -> Unit, onInterroga: (Episodio) -> Unit, on
                     subTipo = "tr"; subPer = ep; menu = null
                     sceltaSub.launch(arrayOf("*/*"))
                 }
+                val traduceIlServizio = lavoro != null && lavoro.episodioId == ep.id && lavoro.fase == TrascrizioneService.Fase.TRADUZIONE
+                val traducendo = vm.traduzioni[ep.id]
+                if (ep.stato == "pronto" && ep.traduzione.isBlank() && !traduceIlServizio) {
+                    if (traducendo != null) {
+                        Text("Traduco in italiano con Claude… ${(traducendo * 100).toInt()}%", color = Pal.Text, fontSize = 14.sp)
+                        LinearProgressIndicator(
+                            progress = { traducendo },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Pal.Accent,
+                            trackColor = Pal.Surface2,
+                        )
+                    } else {
+                        AzioneSheet("Traduci in italiano con Claude") { vm.traduci(ep) }
+                    }
+                }
                 if (ep.traduzione.isNotBlank()) AzioneSheet("Togli la traduzione") { vm.togliTraduzione(ep); menu = null }
                 SezioneSottotitoliAudio(ep, onApriImpostazioni = { menu = null; onImpostazioni() })
                 AzioneSheet("Rileggi il file") { vm.analizza(ep); menu = null }
@@ -384,6 +425,7 @@ private fun EpisodioCard(
     ep: Episodio,
     avanzamento: Float?,
     lavoro: TrascrizioneService.Stato?,
+    traduzione: Float?,
     onClick: () -> Unit,
     onMenu: () -> Unit,
 ) {
@@ -421,12 +463,22 @@ private fun EpisodioCard(
                 when {
                     lavoro != null -> {
                         Text(
-                            "Sottotitoli dall'audio… ${(lavoro.progresso * 100).toInt()}%" +
+                            if (lavoro.fase == TrascrizioneService.Fase.TRADUZIONE) lavoro.dettaglio
+                            else "Sottotitoli dall'audio… ${(lavoro.progresso * 100).toInt()}%" +
                                 (if (lavoro.restanteMs > 0) " · ancora circa ${durataBreve(lavoro.restanteMs)}" else ""),
                             color = Pal.Muted, fontSize = 13.sp,
                         )
                         LinearProgressIndicator(
                             progress = { lavoro.progresso },
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, end = 14.dp),
+                            color = Pal.Accent,
+                            trackColor = Pal.Surface2,
+                        )
+                    }
+                    traduzione != null -> {
+                        Text("Traduco in italiano con Claude… ${(traduzione * 100).toInt()}%", color = Pal.Muted, fontSize = 13.sp)
+                        LinearProgressIndicator(
+                            progress = { traduzione },
                             modifier = Modifier.fillMaxWidth().padding(top = 6.dp, end = 14.dp),
                             color = Pal.Accent,
                             trackColor = Pal.Surface2,

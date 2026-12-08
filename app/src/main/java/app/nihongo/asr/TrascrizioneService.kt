@@ -18,11 +18,13 @@ import androidx.core.content.ContextCompat
 import app.nihongo.BuildConfigInfo
 import app.nihongo.MainActivity
 import app.nihongo.R
+import app.nihongo.ai.TraduzioneEpisodio
 import app.nihongo.core.Cue
 import app.nihongo.core.JapaneseText
 import app.nihongo.core.SottotitoliAudio
 import app.nihongo.core.TagliAudio
 import app.nihongo.data.Libreria
+import app.nihongo.data.SecureStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,7 +49,7 @@ import java.util.concurrent.CancellationException
  */
 class TrascrizioneService : Service() {
 
-    enum class Fase { AUDIO, MODELLO, ASCOLTO, FINITO, ERRORE, ANNULLATO }
+    enum class Fase { AUDIO, MODELLO, ASCOLTO, TRADUZIONE, FINITO, ERRORE, ANNULLATO }
 
     data class Stato(
         val episodioId: String,
@@ -62,7 +64,7 @@ class TrascrizioneService : Service() {
         /** Testo da copiare e mandare a Claude se qualcosa va storto. */
         val rapporto: String = "",
     ) {
-        val inCorso: Boolean get() = fase == Fase.AUDIO || fase == Fase.MODELLO || fase == Fase.ASCOLTO
+        val inCorso: Boolean get() = fase == Fase.AUDIO || fase == Fase.MODELLO || fase == Fase.ASCOLTO || fase == Fase.TRADUZIONE
     }
 
     private class Annullato : Exception("annullato")
@@ -351,9 +353,30 @@ class TrascrizioneService : Service() {
             )
             dir.deleteRecursively()
             pcm.delete()
-            s = s.copy(fase = Fase.FINITO, progresso = 1f, dettaglio = "${cues.size} battute in ${durataBreve((minuti * 60000).toLong())}", restanteMs = -1)
+            val fatto = "${cues.size} battute in ${durataBreve((minuti * 60000).toLong())}"
+
+            // 5. la traduzione in italiano, se il file non ne aveva una (la fa Claude: serve internet e la chiave)
+            var traduzione = ""
+            if (attuale.traduzione.isBlank() && !SecureStore.loadApiKey(this).isNullOrBlank()) {
+                s = s.copy(fase = Fase.TRADUZIONE, progresso = 0f, dettaglio = "Traduco in italiano con Claude…", restanteMs = -1)
+                aggiorna(s, forza = true)
+                traduzione = try {
+                    TraduzioneEpisodio.traduci(this, id) { f ->
+                        if (annullato) throw Annullato()
+                        aggiorna(s.copy(progresso = f, dettaglio = "Traduco in italiano con Claude… ${(f * 100).toInt()}%").also { s = it })
+                    }
+                    ", con la traduzione in italiano"
+                } catch (e: Annullato) {
+                    " (traduzione annullata: si fa dalla scheda dell'episodio)"
+                } catch (e: CancellationException) {
+                    " (traduzione annullata: si fa dalla scheda dell'episodio)"
+                } catch (e: Exception) {
+                    " (traduzione non riuscita: ${e.message ?: "errore"}; si riprova dalla scheda dell'episodio)"
+                }
+            }
+            s = s.copy(fase = Fase.FINITO, progresso = 1f, dettaglio = fatto + traduzione, restanteMs = -1)
             stato.value = s
-            fine("Sottotitoli pronti", "«${ep.titolo}»: ${cues.size} battute.")
+            fine("Sottotitoli pronti", "«${ep.titolo}»: ${cues.size} battute$traduzione.")
         } catch (e: Annullato) {
             stato.value = s.copy(fase = Fase.ANNULLATO, dettaglio = "Annullato: i pezzi già fatti restano, la prossima volta riparte da lì.", restanteMs = -1)
             getSystemService(NotificationManager::class.java)?.cancel(NOTIFICA)

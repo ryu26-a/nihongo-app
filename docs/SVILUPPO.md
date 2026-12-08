@@ -214,6 +214,13 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   `SottotitoliAudio.costruisci` + `unisciPezzi` → `Libreria.salvaBattute(id, "ja")`, `subOrigine = "generati"`.
   Rileggendo il file i generati restano. Misaki riceve "(sottotitoli generati dall'audio)" e corregge le battute
   che non tornano.
+- Traduzione (08/12/2026, Giuseppe: "non ha la traduzione in italiano"): `ai/TraduzioneEpisodio` manda le battute
+  giapponesi a Claude (modello di Misaki) a blocchi di 40, 3 alla volta, con 4 battute prima come contesto, e vuole
+  `{"t":[...]}` con lo stesso numero di righe (altrimenti riprova, poi divide il blocco a meta' fino a 5). Le
+  traduzioni prendono i tempi delle battute giapponesi e si salvano come traccia "tr" (`traduzione = "italiano,
+  tradotta da Claude"`). Parte da sola alla fine della trascrizione (`Fase.TRADUZIONE`, solo se manca una traduzione e
+  c'e' la chiave) e a mano dalla scheda dell'episodio ("Traduci in italiano con Claude", `LibreriaViewModel.traduci`).
+  `TraduzioneTest` prova richiesta e lettura della risposta (org.json vero solo nei test).
 - Da verificare sul Pixel: la velocita' (sul runner di GitHub, un core x86, ~24 s a passata; sul Tensor G5 con i8mm
   la stima e' 4-6 s a passata: con ~5 passate al minuto di dialogo, 10-15 minuti per un episodio), il calore, i codec
   audio dei file veri (AC3/DTS potrebbero non avere un decoder).

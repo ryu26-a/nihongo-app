@@ -339,6 +339,8 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   0,019, accento 3 su 3 recuperati** ("私はジュセフです", "これはいくらですか", "Arigatou gozaimasu."); turbo 14/14
   ma accento non meglio di medium. Frase mista con pausa corta: un tratto solo, una lingua; con medium l'altra lettura
   recupera il pezzo ("では、言ってみよう。おはようございます。"); "すみません" + italiano resta perso (limite noto).
+  Giro 3 (codice dell'app, soglia 0,6, runner Intel Xeon 6975P, 2 thread): small 1,3 s a turno, medium 4,2 s; stessi
+  esiti del giro 2 (medium: accento 3 su 3, CER italiano 0,019; small: 2 accenti illeggibili, con l'altra lettura).
 - Tempi: encoder small : medium : turbo = 0,17-0,22 : 0,57-0,70 : 1 sui due runner (Intel con AMX e AMD, tempi
   assoluti molto diversi). Sul Pixel una passata dell'encoder grande vale ~5,5 s (Anime Whisper, stesso encoder di
   turbo): stima per turno **small ~1-1,5 s, medium ~3,5-4,5 s**, turbo ~6 s. Scelto **medium come predefinito**

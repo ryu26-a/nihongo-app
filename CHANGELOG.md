@@ -1,5 +1,11 @@
 # Versioni
 
+## 0.2 (08/12/2026 · in classe un solo microfono)
+
+- In Classe c'è **un solo microfono**: ascolta nella lingua in cui Misaki si aspetta la risposta (giapponese se ti ha
+  chiesto di dire qualcosa in giapponese, italiano se ti ha fatto una domanda in italiano). La lingua è scritta sotto
+  il microfono; se vuoi parlare nell'altra, mentre ti ascolta tocca «Voglio parlare in italiano/giapponese».
+
 ## 0.2 (08/12/2026 · pausa mentre Misaki parla)
 
 - Mentre Misaki parla, in Sensei e in Classe compare una barra con **Pausa** e **Ferma**. Con Pausa si ferma subito;

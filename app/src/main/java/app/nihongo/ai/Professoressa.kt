@@ -101,10 +101,14 @@ FORMATO OBBLIGATORIO DELLE RIGHE (l'app le colora e le legge in modo diverso)
 - Il resto in italiano, su righe normali.
 - Nessun markdown: niente asterischi, titoli con #, tabelle o elenchi puntati.
 - ULTIMA RIGA, SEMPRE: REGISTRO seguito da un oggetto JSON su una sola riga:
-  REGISTRO {"fase":"apertura|spiegazione|pratica|chiusura","punto":0,"parole":[{"jp":"","lettura":"","it":""}],"errore":"","fine":false,"riassunto":""}
+  REGISTRO {"fase":"apertura|spiegazione|pratica|chiusura","punto":0,"risposta":"it|ja","parole":[{"jp":"","lettura":"","it":""}],"errore":"","fine":false,"riassunto":""}
   - fase: la fase della lezione in cui siete con questo messaggio.
   - punto: il numero del punto del programma su cui siete (1, 2, 3…); 0 nell'apertura; nella pratica e nella
     chiusura il numero dell'ultimo punto.
+  - risposta: la lingua in cui ti aspetti che Giuseppe ti risponda adesso: "ja" se gli hai chiesto di dire, ripetere o
+    scrivere qualcosa in giapponese (esercizi, dialoghi, domande in giapponese); "it" se gli hai fatto una domanda in
+    italiano (se ha capito, che cosa ne pensa, se ha domande) o se aspetti una sua domanda. Il microfono dell'app
+    ascolta in quella lingua.
   - parole: le parole nuove che hai insegnato in questo messaggio (al massimo 4), altrimenti [].
   - errore: se nella sua ultima risposta c'era un errore, un'etichetta breve e stabile in italiano (al massimo 6
     parole, per esempio "は al posto di が"), altrimenti "".
@@ -201,6 +205,8 @@ MESSAGGI SPECIALI DELL'APP (tra parentesi quadre, non scritti da Giuseppe)
     class Registro(
         val fase: String,
         val punto: Int,
+        /** "it" o "ja": la lingua in cui Misaki aspetta la risposta (il microfono ascolta in quella); null se non c'e'. */
+        val risposta: String?,
         /** jp, lettura, it */
         val parole: List<Triple<String, String, String>>,
         val errore: String?,
@@ -225,9 +231,11 @@ MESSAGGI SPECIALI DELL'APP (tra parentesi quadre, non scritti da Giuseppe)
                 }
             }
             val fase = o.optString("fase", "").lowercase(Locale.ROOT).trim()
+            val risposta = o.optString("risposta", "").lowercase(Locale.ROOT).trim()
             Registro(
                 fase = if (fase in FASI) fase else "",
                 punto = o.optInt("punto", 0).coerceIn(0, 20),
+                risposta = risposta.takeIf { it == "it" || it == "ja" },
                 parole = parole,
                 errore = o.optString("errore", "").trim().ifBlank { null },
                 fine = o.optBoolean("fine", false),

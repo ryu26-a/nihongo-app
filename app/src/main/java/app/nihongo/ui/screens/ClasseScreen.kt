@@ -132,6 +132,9 @@ class ClasseViewModel(app: Application) : AndroidViewModel(app) {
         private set
     /** Risposta di Misaki appena arrivata: la schermata la legge ad alta voce. */
     var nuovaRisposta by mutableStateOf<ChatMsg?>(null)
+    /** La lingua in cui Misaki aspetta la risposta ("it" o "ja", dal suo REGISTRO): il microfono ascolta in quella. */
+    var linguaAttesa by mutableStateOf("ja")
+        private set
 
     /** Il prompt di questa sessione: resta identico finche' la lezione e' aperta, cosi' Claude lo tiene in cache. */
     @Volatile private var system: String? = null
@@ -144,6 +147,8 @@ class ClasseViewModel(app: Application) : AndroidViewModel(app) {
         msgs.addAll(ChatStore.load(ctx, Classe.nomeChat(id)))
         system = null
         error = null
+        linguaAttesa = msgs.lastOrNull { it.role == "assistant" }
+            ?.let { Professoressa.leggiRegistro(it.text)?.risposta } ?: "ja"
     }
 
     fun inizia() {
@@ -165,6 +170,7 @@ class ClasseViewModel(app: Application) : AndroidViewModel(app) {
         msgs.clear()
         system = null
         error = null
+        linguaAttesa = "ja"
     }
 
     fun send(text: String, hidden: Boolean = false) {
@@ -227,7 +233,10 @@ class ClasseViewModel(app: Application) : AndroidViewModel(app) {
                     // nel frattempo e' stata aperta un'altra lezione: la risposta va comunque nella sua
                     ChatStore.save(ctx, nome, ChatStore.load(ctx, nome) + risposta)
                 }
-                Professoressa.leggiRegistro(reply)?.let { reg -> Classe.applica(ctx, id, reg) }
+                Professoressa.leggiRegistro(reply)?.let { reg ->
+                    if (lezioneId == id) reg.risposta?.let { linguaAttesa = it }
+                    Classe.applica(ctx, id, reg)
+                }
             } catch (e: Claude.ApiError) {
                 error = e.message
             } catch (e: Exception) {
@@ -549,9 +558,12 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
         return true
     }
 
+    /** La lingua del microfono: quella che Misaki si aspetta (si cambia mentre ascolta). */
+    val linguaMicrofono = if (vm.linguaAttesa == "it") Ascoltatore.ITALIANO else Ascoltatore.GIAPPONESE
+
     /**
-     * Dito giu' su un microfono. Se un turno e' gia' aperto (era bastato un tocco), questo tocco lo chiude e la frase
-     * parte; altrimenti comincia l'ascolto nella lingua del tasto. True se e' cominciato un ascolto.
+     * Dito giu' sul microfono. Se un turno e' gia' aperto (era bastato un tocco), questo tocco lo chiude e la frase
+     * parte; altrimenti comincia l'ascolto nella lingua [lingua]. True se e' cominciato un ascolto.
      */
     fun premuto(lingua: String): Boolean {
         if (registrando) {
@@ -579,6 +591,15 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
         aperto = false
         prontoAscolto = false
         parziale = ""
+    }
+
+    /** Misaki si aspettava l'altra lingua: si riascolta da capo nella lingua giusta (il turno resta aperto o tenuto). */
+    fun cambiaLingua() {
+        val altra = if (linguaAscolto == Ascoltatore.ITALIANO) Ascoltatore.GIAPPONESE else Ascoltatore.ITALIANO
+        val eraAperto = aperto
+        ascoltatore.annulla()
+        registrando = false
+        if (inizioAscolto(altra)) aperto = eraAperto
     }
 
     LaunchedEffect(prontoAscolto) {
@@ -703,8 +724,9 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
                     Spacer(Modifier.height(10.dp))
                     Text(
                         (if (voce) "Misaki legge ad alta voce (si spegne con l'altoparlante in alto). " else "") +
-                            "Puoi interromperla quando vuoi, scrivendo o parlando: tocca IT o 日本, parla con calma e " +
-                            "tocca di nuovo per inviare (oppure tieni premuto e lascia).",
+                            "Puoi interromperla quando vuoi, scrivendo o parlando: tocca il microfono, parla con calma e " +
+                            "tocca di nuovo per inviare (oppure tieni premuto e lascia). Ascolta nella lingua che Misaki " +
+                            "si aspetta (scritta sotto il microfono); mentre ascolta puoi passare all'altra.",
                         color = Pal.Faint, fontSize = 12.sp, lineHeight = 17.sp,
                     )
                 }
@@ -802,6 +824,13 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
                     )
                     TextButton(onClick = { annullaAscolto() }) { Text("Annulla", color = Pal.Muted, fontSize = 13.sp) }
                 }
+                // la lingua l'ha scelta Misaki; se vuoi parlare nell'altra, un tocco qui e si riascolta da capo
+                TextButton(onClick = { cambiaLingua() }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                    Text(
+                        if (linguaAscolto == Ascoltatore.ITALIANO) "Voglio parlare in giapponese" else "Voglio parlare in italiano",
+                        color = Pal.Accent, fontSize = 13.sp,
+                    )
+                }
                 Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).background(Pal.Surface2, RoundedCornerShape(2.dp))) {
                     Box(
                         Modifier
@@ -855,12 +884,13 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // un solo microfono: ascolta nella lingua che Misaki si aspetta (scritta sotto), si cambia mentre ascolta
             TastoMicrofono(
-                etichetta = "IT",
+                etichetta = if ((if (registrando) linguaAscolto else linguaMicrofono) == Ascoltatore.ITALIANO) "IT" else "日本",
                 abilitato = aperta && !vm.busy,
-                inUso = registrando && linguaAscolto == Ascoltatore.ITALIANO,
+                inUso = registrando,
                 aperto = aperto,
-                onPremuto = { premuto(Ascoltatore.ITALIANO) },
+                onPremuto = { premuto(linguaMicrofono) },
                 onRilasciato = { rilasciato(it) },
             )
             Spacer(Modifier.width(8.dp))
@@ -887,15 +917,6 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
                         )
                     }
                 },
-            )
-            Spacer(Modifier.width(8.dp))
-            TastoMicrofono(
-                etichetta = "日本",
-                abilitato = aperta && !vm.busy,
-                inUso = registrando && linguaAscolto == Ascoltatore.GIAPPONESE,
-                aperto = aperto,
-                onPremuto = { premuto(Ascoltatore.GIAPPONESE) },
-                onRilasciato = { rilasciato(it) },
             )
         }
     }

@@ -270,7 +270,8 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   righe giapponesi hanno i furigana sopra i kanji (`Parlato.rubyPezzi` dalle letture tra parentesi) e si toccano per
   ascoltarle. Domande lampo: "Non ho capito", "Un altro esempio", "Approfondisci", "Andiamo avanti". Menu: chiudi
   la lezione ([CHIUDI CLASSE] → riepilogo), rifai da capo. Dopo 2 ore di pausa: "Riprendi da dove eravamo".
-- Voce: due tasti da tenere premuti, IT e 日本 (`Ascoltatore.inizia(frasi, lingua)`, suggerimenti solo in giapponese);
+- Voce: microfono (prima due tasti IT e 日本, poi uno solo: vedi sotto; `Ascoltatore.inizia(frasi, lingua)`,
+  suggerimenti solo in giapponese);
   Misaki legge le risposte con `VoceMisaki.parlaParti`: italiano con voce italiana (se il motore ce l'ha) e giapponese
   con la sua voce, a pezzi (`Parlato.partiDaLeggere`: anche dentro una riga italiana le parole giapponesi passano alla
   voce giapponese; letture e romaji tolti). Voce e lingua viaggiano con ogni richiesta di sintesi. Altoparlante in alto
@@ -285,6 +286,13 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   microfono lo chiude e invia; tenuto premuto funziona come prima. `Ascoltatore` riapre l'ascolto a ogni pausa finche'
   il turno e' aperto: fino a 40 giri, 3 minuti, o 4 giri di fila senza parole (circa mezzo minuto di silenzio).
   Limite noto: nella riapertura dopo una pausa (meno di un secondo) qualche parola puo' perdersi.
+- Un solo microfono in classe (08/12/2026, Giuseppe: "non si possono unire il pulsante di italiano e quello di
+  giapponese?"): il riconoscimento di Google sul Pixel con GrapheneOS e' solo online (Controllo voce) e ascolta una
+  lingua per volta; il cambio automatico di lingua di Android 14+ (EXTRA_ENABLE_LANGUAGE_SWITCH) lavora con i modelli
+  sul telefono, quindi non ci si puo' contare. Allora Misaki dichiara nel REGISTRO di classe in che lingua aspetta la
+  risposta ("risposta":"it|ja", `Professoressa.Registro.risposta`), `ClasseViewModel.linguaAttesa` la tiene (anche
+  riaprendo la lezione, dall'ultimo REGISTRO) e il microfono ascolta in quella; mentre ascolta, "Voglio parlare in
+  italiano/giapponese" riparte da capo nell'altra lingua (`cambiaLingua`, il turno resta aperto o tenuto).
 - Pausa (08/12/2026, Giuseppe: "anche il pulsante di pausa mentre mi parla"): `VoceMisaki` legge frase per frase
   (`Parlato.frasiDaLeggere`, una richiesta di sintesi per frase con id "lettura#generazione#indice"), segue la frase in
   corso con `onStart`; `pausa()` ferma e ricorda la frase, `riprendi()` riparte da quella; la generazione cambia a ogni

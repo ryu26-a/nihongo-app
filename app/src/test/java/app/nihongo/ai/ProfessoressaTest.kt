@@ -62,12 +62,13 @@ class ProfessoressaTest {
     @Test
     fun leggeIlRegistroDiClasse() {
         val r = Professoressa.leggiRegistro(
-            "Bene!\nREGISTRO {\"fase\":\"Spiegazione\",\"punto\":2,\"parole\":[{\"jp\":\"妻\",\"lettura\":\"つま\",\"it\":\"moglie\"},{\"jp\":\"\"}],\"errore\":\"manca です\",\"fine\":false,\"riassunto\":\"\"}"
+            "Bene!\nREGISTRO {\"fase\":\"Spiegazione\",\"punto\":2,\"risposta\":\"JA\",\"parole\":[{\"jp\":\"妻\",\"lettura\":\"つま\",\"it\":\"moglie\"},{\"jp\":\"\"}],\"errore\":\"manca です\",\"fine\":false,\"riassunto\":\"\"}"
         )
         assertNotNull(r)
         r!!
         assertEquals("spiegazione", r.fase)
         assertEquals(2, r.punto)
+        assertEquals("ja", r.risposta)
         assertEquals(listOf(Triple("妻", "つま", "moglie")), r.parole)
         assertEquals("manca です", r.errore)
         assertFalse(r.fine)
@@ -75,6 +76,7 @@ class ProfessoressaTest {
 
         val fine = Professoressa.leggiRegistro("Ciao!\nREGISTRO {\"fase\":\"chiusura\",\"punto\":4,\"parole\":[],\"errore\":\"\",\"fine\":true,\"riassunto\":\"Fatti i saluti.\"}")!!
         assertTrue(fine.fine)
+        assertNull(fine.risposta)
         assertEquals("Fatti i saluti.", fine.riassunto)
         assertNull(fine.errore)
 

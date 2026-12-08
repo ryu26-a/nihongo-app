@@ -1,0 +1,133 @@
+name: Prova trascrizione (Anime Whisper)
+
+# Banco di prova dei sottotitoli dall'audio: si lancia a mano, non tocca le release.
+# Stesso codice C++ dell'app (app/src/main/cpp/asr_core.cpp) e stesso post-processing Java
+# (SottotitoliAudio), su un audio di prova con testo e tempi noti e su qualche campione vero.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [lavoro]
+    paths:
+      - ".github/workflows/asr-prova.yml"
+      - "tools/asr/**"
+
+permissions:
+  contents: read
+
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: v1.9.6
+          path: whisper.cpp
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Macchina
+        run: |
+          nproc; free -g; lscpu | grep -E "Model name|Flags" | cut -c1-300
+
+      - name: Attrezzi
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build ffmpeg >/dev/null
+          pip install -q numpy pyopenjtalk
+
+      - name: Compila il banco di prova
+        run: |
+          cmake -S tools/asr -B build/asr -G Ninja -DWHISPER_DIR=$PWD/whisper.cpp -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/asr -j
+          mkdir -p build/coretest build/asr-java
+          javac --release 8 -Xlint:-options -encoding UTF-8 -d build/coretest app/src/main/java/app/nihongo/core/*.java
+          javac --release 8 -Xlint:-options -encoding UTF-8 -cp build/coretest -d build/asr-java tools/asr/Valuta.java
+
+      - name: Audio di prova
+        run: |
+          python3 tools/asr/audio_prova.py prova
+          mkdir -p prova/vero
+          n=0
+          for u in \
+            https://huggingface.co/kotoba-tech/kotoba-whisper-v1.0-ggml/resolve/main/sample_ja_speech.wav \
+            https://huggingface.co/datasets/japanese-asr/ja_asr.jsut_basic5000/resolve/main/sample.flac \
+            https://huggingface.co/datasets/japanese-asr/ja_asr.reazonspeech_test/resolve/main/sample.flac \
+            https://huggingface.co/datasets/japanese-asr/ja_asr.common_voice_8_0/resolve/main/sample.flac; do
+            n=$((n+1))
+            curl -fsSL --retry 3 -o prova/vero/$n.in "$u" && \
+              ffmpeg -hide_banner -loglevel error -i prova/vero/$n.in -ar 16000 -ac 1 -c:a pcm_s16le prova/vero/$n.wav \
+              || echo "campione $n non disponibile: $u"
+          done
+          ffmpeg -hide_banner -loglevel error -f lavfi -i anullsrc=r=16000:cl=mono -t 1.5 -c:a pcm_s16le prova/vero/pausa.wav
+          : > prova/vero/lista.txt
+          if ls prova/vero/[0-9].wav >/dev/null 2>&1; then
+            for f in prova/vero/[0-9].wav; do echo "file '$PWD/$f'" >> prova/vero/lista.txt; echo "file '$PWD/prova/vero/pausa.wav'" >> prova/vero/lista.txt; done
+            ffmpeg -hide_banner -loglevel error -f concat -safe 0 -i prova/vero/lista.txt -c:a pcm_s16le prova/vero.wav
+          fi
+          ls -la prova prova/vero
+
+      - name: Modelli (Hugging Face)
+        run: |
+          mkdir -p m
+          python3 - <<'EOF'
+          import json, urllib.request
+          for repo in ("Aratako/anime-whisper-ggml", "kotoba-tech/kotoba-whisper-v2.0-ggml"):
+              info = json.load(urllib.request.urlopen(f"https://huggingface.co/api/models/{repo}"))
+              print(repo, "commit", info.get("sha"))
+              tree = json.load(urllib.request.urlopen(f"https://huggingface.co/api/models/{repo}/tree/main"))
+              for f in tree:
+                  lfs = f.get("lfs") or {}
+                  print(f"  {f['path']:45} {f.get('size', 0):>12}  {lfs.get('oid', '')}")
+          EOF
+          get() { curl -fsSL --retry 3 -o "m/$1" "$2" && ls -la "m/$1" || echo "manca: $2"; }
+          get anime-q8_0.bin https://huggingface.co/Aratako/anime-whisper-ggml/resolve/main/ggml-anime-whisper-q8_0.bin
+          get anime-q5_0.bin https://huggingface.co/Aratako/anime-whisper-ggml/resolve/main/ggml-anime-whisper-q5_0.bin
+          get kotoba-q5_0.bin https://huggingface.co/kotoba-tech/kotoba-whisper-v2.0-ggml/resolve/main/ggml-kotoba-whisper-v2.0-q5_0.bin
+          cp whisper.cpp/models/for-tests-silero-v6.2.0-ggml.bin m/vad.bin
+          sha256sum m/*.bin
+
+      - name: Prove
+        run: |
+          set +e
+          mkdir -p out
+          T=$(nproc)
+          prova() {  # nome audio verita modello opzioni...
+            local nome=$1 audio=$2 verita=$3 modello=$4; shift 4
+            [ -f "$modello" ] || { echo "salto $nome: manca $modello"; return; }
+            ./build/asr/prova --modello "$modello" --vad m/vad.bin --audio "$audio" --out out/$nome.tsv --threads $T "$@" 2> out/$nome.log
+            grep -E "^modello:|^fatto:|^errore" out/$nome.log | cut -c1-200
+            java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp build/coretest:build/asr-java Valuta "$verita" out/$nome.tsv $nome
+            echo
+          }
+          prova anime8-s0      prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --strategia 0 --tempi 1
+          prova anime8-s1ctx   prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --strategia 1 --ctx -1 --unisci 300
+          prova kotoba5-s0     prova/prova.wav prova/verita.tsv m/kotoba-q5_0.bin --strategia 0 --tempi 1
+          prova anime5-s0      prova/prova.wav prova/verita.tsv m/anime-q5_0.bin --strategia 0 --tempi 1
+          prova anime8-s0nots  prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --strategia 0 --tempi 0
+          prova vero-anime8-s0    prova/vero.wav - m/anime-q8_0.bin --strategia 0 --tempi 1
+          prova vero-anime8-s1ctx prova/vero.wav - m/anime-q8_0.bin --strategia 1 --ctx -1 --unisci 300
+          prova vero-kotoba5-s0   prova/vero.wav - m/kotoba-q5_0.bin --strategia 0 --tempi 1
+          prova anime8-s1      prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --strategia 1 --ctx 0 --unisci 300
+          prova kotoba5-s1ctx  prova/prova.wav prova/verita.tsv m/kotoba-q5_0.bin --strategia 1 --ctx -1 --unisci 300
+          exit 0
+
+      - name: Conserva i risultati
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: asr-prova
+          path: |
+            out/
+            prova/verita.tsv
+          retention-days: 14

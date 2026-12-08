@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,6 +30,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -38,21 +42,29 @@ import app.nihongo.asr.TrascrizioneService
 import app.nihongo.asr.WhisperNativo
 import app.nihongo.asr.durataBreve
 import app.nihongo.data.Episodio
+import app.nihongo.data.Settings
 import app.nihongo.ui.Pal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-/** Stato del modello, aggiornato mentre la schermata e' aperta (e controllato appena finisce di scaricarsi). */
+/**
+ * Stato del modello [m] (di solito quello dei sottotitoli), aggiornato mentre la schermata e' aperta e controllato
+ * appena finisce di scaricarsi. [iniziale]: lo stato da mostrare prima del primo controllo.
+ */
 @Composable
-fun rememberStatoModello(versione: Int = 0): State<ModelloAsr.Stato> {
+fun rememberStatoModello(
+    versione: Int = 0,
+    m: ModelloAsr.Info = ModelloAsr.attuale,
+    iniziale: ModelloAsr.Stato = ModelloAsr.Stato.Assente,
+): State<ModelloAsr.Stato> {
     val ctx = LocalContext.current
-    val stato = remember { mutableStateOf<ModelloAsr.Stato>(ModelloAsr.Stato.Assente) }
-    LaunchedEffect(versione) {
+    val stato = remember(m) { mutableStateOf(iniziale) }
+    LaunchedEffect(versione, m) {
         while (true) {
-            val s = withContext(Dispatchers.IO) { ModelloAsr.stato(ctx) }
+            val s = withContext(Dispatchers.IO) { ModelloAsr.stato(ctx, m) }
             stato.value = s
-            if (s is ModelloAsr.Stato.DaVerificare) stato.value = withContext(Dispatchers.IO) { ModelloAsr.verifica(ctx) }
+            if (s is ModelloAsr.Stato.DaVerificare) stato.value = withContext(Dispatchers.IO) { ModelloAsr.verifica(ctx, m) }
             delay(if (s is ModelloAsr.Stato.Scarica) 1000L else 4000L)
         }
     }
@@ -61,10 +73,9 @@ fun rememberStatoModello(versione: Int = 0): State<ModelloAsr.Stato> {
 
 private fun mb(b: Long) = (b + 500_000) / 1_000_000
 
-/** Riga di stato del modello, con la barra mentre si scarica. */
+/** Riga di stato del modello [m], con la barra mentre si scarica. */
 @Composable
-fun RigaModello(s: ModelloAsr.Stato) {
-    val m = ModelloAsr.attuale
+fun RigaModello(s: ModelloAsr.Stato, m: ModelloAsr.Info = ModelloAsr.attuale) {
     when (s) {
         ModelloAsr.Stato.Assente -> Text("Modello non ancora scaricato (${m.mb} MB).", color = Pal.Yellow, fontSize = 13.sp)
         is ModelloAsr.Stato.Scarica -> {
@@ -146,6 +157,150 @@ fun SchedaSottotitoliAudio() {
             "kotoba-whisper e Whisper di OpenAI; motore whisper.cpp e Silero VAD (licenza MIT).",
         color = Pal.Faint, fontSize = 11.sp, lineHeight = 15.sp,
     )
+}
+
+/**
+ * La scheda delle Impostazioni per il microfono: un solo tasto per l'italiano e il giapponese. Due modelli: preciso
+ * (predefinito) e veloce; si scarica e si usa quello scelto.
+ */
+@Composable
+fun SchedaMicrofono() {
+    val ctx = LocalContext.current
+    var veloce by remember { mutableStateOf(Settings.microfonoVeloce(ctx)) }
+    val m = if (veloce) ModelloAsr.VOCE_VELOCE else ModelloAsr.VOCE_PRECISA
+    val altro = if (veloce) ModelloAsr.VOCE_PRECISA else ModelloAsr.VOCE_VELOCE
+    var versione by remember { mutableIntStateOf(0) }
+    val s by rememberStatoModello(versione, m)
+    val sAltro by rememberStatoModello(versione, altro)
+    var daEliminare by remember { mutableStateOf<ModelloAsr.Info?>(null) }
+    Text("Microfono: italiano e giapponese insieme", color = Pal.Text, fontSize = 15.sp)
+    Text(
+        "Con il modello scaricato, il microfono di Classe e Sensei capisce l'italiano e il giapponese, anche nella " +
+            "stessa frase, senza scegliere la lingua. Ascolta sul telefono, anche senza internet: il testo arriva quando " +
+            "hai finito di parlare. Senza modello resta il riconoscimento di Google, una lingua alla volta.",
+        color = Pal.Muted, fontSize = 12.sp, lineHeight = 17.sp,
+    )
+    val motivo = WhisperNativo.motivoNonDisponibile
+    if (motivo != null) {
+        Text("Su questo telefono non si può: $motivo.", color = Pal.Red, fontSize = 13.sp)
+        return
+    }
+    OpzioneModello(
+        scelta = !veloce,
+        titolo = "Preciso · ${ModelloAsr.VOCE_PRECISA.nome}, ${ModelloAsr.VOCE_PRECISA.mb} MB",
+        dettaglio = "Capisce molto meglio il giapponese detto con l'accento italiano. Ogni risposta richiede qualche secondo.",
+    ) {
+        veloce = false
+        Settings.setMicrofonoVeloce(ctx, false)
+        versione++
+    }
+    OpzioneModello(
+        scelta = veloce,
+        titolo = "Veloce · ${ModelloAsr.VOCE_VELOCE.nome}, ${ModelloAsr.VOCE_VELOCE.mb} MB",
+        dettaglio = "Risponde prima, ma con l'accento sbaglia di più.",
+    ) {
+        veloce = true
+        Settings.setMicrofonoVeloce(ctx, true)
+        versione++
+    }
+    RigaModello(s, m)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        when (s) {
+            ModelloAsr.Stato.Assente, is ModelloAsr.Stato.Errore -> Button(
+                onClick = {
+                    ModelloAsr.scarica(ctx, m)
+                    versione++
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Pal.Accent, contentColor = Pal.Bg),
+            ) { Text("Scarica il modello (${m.mb} MB)") }
+            is ModelloAsr.Stato.Scarica -> OutlinedButton(onClick = {
+                ModelloAsr.annullaScaricamento(ctx, m)
+                versione++
+            }) { Text("Annulla lo scaricamento", color = Pal.Text) }
+            ModelloAsr.Stato.Pronto -> TextButton(onClick = { daEliminare = m }) {
+                Text("Elimina il modello", color = Pal.Red, fontSize = 13.sp)
+            }
+            else -> {}
+        }
+    }
+    if (sAltro is ModelloAsr.Stato.Pronto) {
+        TextButton(onClick = { daEliminare = altro }) {
+            Text("Elimina l'altro modello, che non usi (${altro.mb} MB)", color = Pal.Muted, fontSize = 12.sp)
+        }
+    }
+    daEliminare?.let { e ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { daEliminare = null },
+            title = { Text("Eliminare ${e.nome}?") },
+            text = {
+                Text(
+                    "Liberi ${e.mb} MB." + if (e === m) " Il microfono torna a quello di Google, una lingua alla volta." else "",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    ModelloAsr.elimina(ctx, e)
+                    daEliminare = null
+                    versione++
+                }) { Text("Elimina", color = Pal.Accent) }
+            },
+            dismissButton = { TextButton(onClick = { daEliminare = null }) { Text("Annulla") } },
+            containerColor = Pal.Surface,
+        )
+    }
+    Text(
+        "Si scarica da Hugging Face (meglio col Wi-Fi). Whisper di OpenAI (licenza MIT), motore whisper.cpp.",
+        color = Pal.Faint, fontSize = 11.sp, lineHeight = 15.sp,
+    )
+}
+
+/** Una delle due scelte del modello del microfono. */
+@Composable
+private fun OpzioneModello(scelta: Boolean, titolo: String, dettaglio: String, onScegli: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onScegli)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(
+            selected = scelta,
+            onClick = onScegli,
+            colors = RadioButtonDefaults.colors(selectedColor = Pal.Accent, unselectedColor = Pal.Muted),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(titolo, color = if (scelta) Pal.Text else Pal.TextSoft, fontSize = 14.sp)
+            Text(dettaglio, color = Pal.Muted, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+    }
+}
+
+/**
+ * In Classe, finche' il modello del microfono non c'e': una riga per scaricarlo (poi il microfono capisce italiano e
+ * giapponese insieme). Sparisce da sola quando il modello e' pronto.
+ */
+@Composable
+fun RigaScaricaMicrofono(s: ModelloAsr.Stato, onScarica: () -> Unit, modifier: Modifier = Modifier) {
+    val m = ModelloAsr.voce(LocalContext.current)
+    if (s is ModelloAsr.Stato.Pronto || WhisperNativo.motivoNonDisponibile != null) return
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        when (s) {
+            ModelloAsr.Stato.Assente, is ModelloAsr.Stato.Errore -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (s is ModelloAsr.Stato.Errore) s.messaggio
+                        else "Un solo microfono per italiano e giapponese insieme: scarica il modello (${m.mb} MB, meglio col Wi-Fi).",
+                        color = if (s is ModelloAsr.Stato.Errore) Pal.Red else Pal.Muted,
+                        fontSize = 12.sp, lineHeight = 16.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onScarica) { Text("Scarica", color = Pal.Accent, fontSize = 13.sp) }
+                }
+            }
+            else -> RigaModello(s, m)
+        }
+    }
 }
 
 /** Nella scheda di un episodio: genera i sottotitoli dall'audio, segui l'avanzamento, riprova. */

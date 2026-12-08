@@ -43,6 +43,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -78,6 +79,10 @@ import app.nihongo.data.ChatStore
 import app.nihongo.data.Quaderno
 import app.nihongo.data.SecureStore
 import app.nihongo.data.Settings
+import app.nihongo.asr.ModelloAsr
+import app.nihongo.asr.VoceWhisper
+import app.nihongo.asr.WhisperNativo
+import app.nihongo.media.AscoltoWhisper
 import app.nihongo.media.Ascoltatore
 import app.nihongo.media.VoceMisaki
 import app.nihongo.ui.ControlliVoce
@@ -226,29 +231,49 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
     var parziale by remember { mutableStateOf("") }
     var livello by remember { mutableStateOf(0f) }
     var avvisoVoce by remember { mutableStateOf<String?>(null) }
+    /** Turno chiuso: Whisper sta trascrivendo. */
+    var trascrive by remember { mutableStateOf(false) }
+    /** Il turno in corso usa il microfono bilingue (Whisper), non Google. */
+    var turnoBilingue by remember { mutableStateOf(false) }
+    // con il modello del microfono si risponde in giapponese o si chiede in italiano con lo stesso tasto
+    val microfonoPronto = remember { if (VoceWhisper.pronto(ctx)) ModelloAsr.Stato.Pronto else ModelloAsr.Stato.Assente }
+    val statoMicrofono by rememberStatoModello(0, ModelloAsr.voce(ctx), microfonoPronto)
+    val bilingue = statoMicrofono is ModelloAsr.Stato.Pronto && WhisperNativo.disponibile
     val vibra = LocalHapticFeedback.current
+
+    /** Fine di un turno (Google o Whisper): la risposta va a Misaki, oppure si dice cosa non ha funzionato. */
+    val fineAscolto: (List<String>, String?) -> Unit = { trascrizioni, errore ->
+        registrando = false
+        aperto = false
+        prontoAscolto = false
+        trascrive = false
+        parziale = ""
+        if (trascrizioni.isNotEmpty()) {
+            vm.send(Parlato.messaggioVocale(trascrizioni.first(), trascrizioni.drop(1)))
+        } else {
+            avvisoVoce = if (errore != null) "Non ho capito ($errore): riprova." else "Non ho sentito niente: riprova."
+        }
+    }
     val ascoltatore = remember {
         Ascoltatore(
             ctx = ctx,
             onPronto = { prontoAscolto = true },
             onParziale = { parziale = it },
             onLivello = { livello = it },
-            onFine = { trascrizioni, errore ->
-                registrando = false
-                aperto = false
-                prontoAscolto = false
-                parziale = ""
-                if (trascrizioni.isNotEmpty()) {
-                    vm.send(Parlato.messaggioVocale(trascrizioni.first(), trascrizioni.drop(1)))
-                } else {
-                    avvisoVoce = if (errore != null) "Non ho capito ($errore): tieni premuto e riprova."
-                    else "Non ho sentito niente: tieni premuto e riprova."
-                }
-            },
+            onFine = fineAscolto,
+        )
+    }
+    val ascoltoBilingue = remember {
+        AscoltoWhisper(
+            ctx = ctx,
+            onPronto = { prontoAscolto = true },
+            onLivello = { livello = it },
+            onTrascrive = { trascrive = true },
+            onFine = fineAscolto,
         )
     }
     val permessoMicrofono = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        avvisoVoce = if (ok) "Microfono concesso: ora tieni premuto e parla." else "Senza microfono la risposta a voce non funziona."
+        avvisoVoce = if (ok) "Microfono concesso: ora tocca il tasto e parla." else "Senza microfono la risposta a voce non funziona."
     }
 
     fun avviaRegistrazione() {
@@ -257,10 +282,23 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
         parziale = ""
         livello = 0f
         prontoAscolto = false
+        trascrive = false
+        // letto qui e non dallo stato della schermata: il gesto del tasto puo' tenere una copia vecchia
+        turnoBilingue = VoceWhisper.pronto(ctx)
         registrando = true
-        // le frasi giapponesi dell'ultimo messaggio di Misaki: chi risponde le riprende, il riconoscitore le aspetta
-        val ultimaMisaki = vm.msgs.lastOrNull { it.role == "assistant" }?.text.orEmpty()
-        ascoltatore.inizia(Parlato.testoParlato(ultimaMisaki).lines())
+        if (turnoBilingue) {
+            // in Sensei si risponde in giapponese: e' la lingua che vince quando il modello e' incerto
+            ascoltoBilingue.inizia("ja")
+        } else {
+            // le frasi giapponesi dell'ultimo messaggio di Misaki: chi risponde le riprende, il riconoscitore le aspetta
+            val ultimaMisaki = vm.msgs.lastOrNull { it.role == "assistant" }?.text.orEmpty()
+            ascoltatore.inizia(Parlato.testoParlato(ultimaMisaki).lines())
+        }
+    }
+
+    /** Il turno e' finito (secondo tocco o dito alzato): parte la risposta. */
+    fun finisciRegistrazione() {
+        if (turnoBilingue) ascoltoBilingue.finisci() else ascoltatore.finisci()
     }
 
     // Quando il microfono e' pronto, una vibrazione corta: si puo' parlare.
@@ -270,9 +308,11 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
 
     fun annullaRegistrazione(avviso: String?) {
         ascoltatore.annulla()
+        ascoltoBilingue.annulla()
         registrando = false
         aperto = false
         prontoAscolto = false
+        trascrive = false
         parziale = ""
         avvisoVoce = avviso
     }
@@ -282,7 +322,15 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
         onDispose {
             VoceMisaki.ferma()
             ascoltatore.annulla()
+            ascoltoBilingue.annulla()
         }
+    }
+
+    // Il modello del microfono si carica appena serve (in modalita' voce) e si libera dopo.
+    DisposableEffect(bilingue && modoVoce) {
+        val usa = bilingue && modoVoce
+        if (usa) VoceWhisper.usa(ctx)
+        onDispose { if (usa) VoceWhisper.lascia() }
     }
 
     // In modalita' voce Misaki legge da sola la risposta appena arrivata.
@@ -402,7 +450,11 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         when {
+                            turnoBilingue && trascrive -> "Trascrivo quello che hai detto…"
                             !prontoAscolto -> "Un attimo…"
+                            turnoBilingue && aperto ->
+                                "Misaki ti ascolta, in giapponese o in italiano: quando hai finito tocca di nuovo il tasto"
+                            turnoBilingue -> "Misaki ti ascolta, in giapponese o in italiano: lascia il tasto quando hai finito"
                             aperto -> "Misaki ti ascolta: parla con calma, poi tocca di nuovo il tasto"
                             else -> "Misaki ti ascolta: parla pure, anche con calma"
                         },
@@ -411,14 +463,22 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                     )
                     TextButton(onClick = { annullaRegistrazione(null) }) { Text("Annulla", color = Pal.Muted, fontSize = 13.sp) }
                 }
-                // quanto forte arriva la voce: se la barra resta bassa, avvicina il telefono
-                Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).background(Pal.Surface2, RoundedCornerShape(2.dp))) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(if (prontoAscolto) livello.coerceIn(0.03f, 1f) else 0f)
-                            .height(4.dp)
-                            .background(Pal.Accent, RoundedCornerShape(2.dp))
+                if (trascrive) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp),
+                        color = Pal.Accent,
+                        trackColor = Pal.Surface2,
                     )
+                } else {
+                    // quanto forte arriva la voce: se la barra resta bassa, avvicina il telefono
+                    Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).background(Pal.Surface2, RoundedCornerShape(2.dp))) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(if (prontoAscolto) livello.coerceIn(0.03f, 1f) else 0f)
+                                .height(4.dp)
+                                .background(Pal.Accent, RoundedCornerShape(2.dp))
+                        )
+                    }
                 }
                 if (parziale.isNotEmpty()) {
                     Text(parziale, color = Pal.Muted, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
@@ -466,7 +526,7 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                 )
             }
             if (modoVoce) {
-                val attivo = !vm.busy
+                val attivo = !vm.busy && !trascrive
                 Box(
                     Modifier
                         .weight(1f)
@@ -485,9 +545,9 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                                 if (!attivo) return@detectTapGestures
                                 if (registrando) {
                                     // secondo tocco: il turno aperto si chiude e parte la risposta
-                                    if (aperto) {
+                                    if (aperto && !trascrive) {
                                         aperto = false
-                                        ascoltatore.finisci()
+                                        finisciRegistrazione()
                                     }
                                     return@detectTapGestures
                                 }
@@ -497,7 +557,7 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                                     permessoMicrofono.launch(Manifest.permission.RECORD_AUDIO)
                                     return@detectTapGestures
                                 }
-                                if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
+                                if (!VoceWhisper.pronto(ctx) && !SpeechRecognizer.isRecognitionAvailable(ctx)) {
                                     avvisoVoce = "Il riconoscimento vocale non è disponibile: apri il Controllo voce nelle Impostazioni."
                                     return@detectTapGestures
                                 }
@@ -509,7 +569,7 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                                     // un tocco: il turno resta aperto finche' non si tocca di nuovo
                                     System.currentTimeMillis() - inizio < 400 -> aperto = true
                                     // tenuto premuto: lasciando il dito si invia
-                                    else -> ascoltatore.finisci()
+                                    else -> finisciRegistrazione()
                                 }
                             })
                         },
@@ -528,6 +588,7 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                         Spacer(Modifier.width(8.dp))
                         Text(
                             when {
+                                trascrive -> "Trascrivo…"
                                 registrando && aperto -> "Tocca per inviare"
                                 registrando -> "Lascia per inviare"
                                 attivo -> "Tocca e parla"

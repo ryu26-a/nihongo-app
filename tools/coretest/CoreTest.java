@@ -17,6 +17,7 @@ import app.nihongo.core.SubtitleParser;
 import app.nihongo.core.SubtitlePick;
 import app.nihongo.core.TagliAudio;
 import app.nihongo.core.TextDecoder;
+import app.nihongo.core.VoceMicrofono;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -211,6 +212,7 @@ public class CoreTest {
         sottotitoliDaAudio();
         rapportoAsr();
         lezioni();
+        voceMicrofono();
 
         // --- Velocita' su un file grande (facoltativo) ---
         if (args.length > 1) {
@@ -237,6 +239,52 @@ public class CoreTest {
 
     static SottotitoliAudio.Voce voce(long a, long b) {
         return new SottotitoliAudio.Voce(a, b);
+    }
+
+    static void voceMicrofono() {
+        String tsv = "# audio_s=6.2 totale_ms=2310 vad_ms=40 lingua_ms=1100 testo_ms=1170 passate=4 detti=2\n"
+            + "D\t500\t2900\tit\t0.982\t0.871\t Allora, provo a dirlo.\n"
+            + "D\t3600\t5800\tja\t0.640\t0.702\tおはようございます。\n";
+        VoceMicrofono.Risultato r = VoceMicrofono.leggi(tsv);
+        eq(r.detti.size(), 2, "microfono: due tratti");
+        eq(r.testo(), "Allora, provo a dirlo. おはようございます。", "microfono: testo in fila, spazi ai bordi tolti");
+        eq(r.lingue().toString(), "[it, ja]", "microfono: lingue nell'ordine");
+        eq(r.ms(), 2310L, "microfono: millisecondi dalle misure");
+        eq(r.detti.get(1).t0, 3600L, "microfono: tempi");
+        check(Math.abs(r.detti.get(0).sicura - 0.982f) < 1e-6, "microfono: sicurezza sulla lingua");
+        check(r.misure.startsWith("audio_s=6.2"), "microfono: misure");
+
+        r = VoceMicrofono.leggi("# audio_s=3.0 totale_ms=900 passate=2 detti=1\nD\t0\t2000\tit\t0.9\t0.4\tSottotitoli creati dalla comunità Amara.org\n");
+        eq(r.detti.size(), 0, "microfono: frase inventata in italiano tolta");
+        eq(r.testo(), "", "microfono: niente testo");
+        r = VoceMicrofono.leggi("D\t0\t2000\tja\t0.9\t0.4\tご視聴ありがとうございました\nD\t0\t2000\tit\t0.9\t0.4\tGrazie per la visione!\n");
+        eq(r.detti.size(), 0, "microfono: frasi inventate tolte (giapponese e italiano)");
+        r = VoceMicrofono.leggi("D\t0\t2000\tja\t0.9\t0.4\tはいはいはいはいはいはいはい\n");
+        eq(r.testo(), "はいはい", "microfono: ripetizioni a raffica ridotte");
+        r = VoceMicrofono.leggi("D\tx\t2000\tja\t0.9\t0.4\tはい\nD\t0\t2000\tja\nD\t0\t900\tJA\t0.9\t0.4\t はい。 \n");
+        eq(r.detti.size(), 1, "microfono: righe rovinate saltate");
+        eq(r.detti.get(0).lingua, "ja", "microfono: lingua in minuscolo");
+        eq(r.testo(), "はい。", "microfono: testo pulito");
+        eq(VoceMicrofono.leggi(null).detti.size(), 0, "microfono: null");
+        eq(VoceMicrofono.leggi("").ms(), -1L, "microfono: senza misure");
+        // letture nelle altre lingue: solo quelle da mostrare (scelta incerta) entrano nell'alternativa
+        r = VoceMicrofono.leggi("# audio_s=9.0 totale_ms=1800 passate=2 tratti=2\n"
+            + "D\t300\t2500\tit\t0.700\t0.610\tScusa, non ricordo come continua.\n"
+            + "A\t300\t2500\tja\t0.300\t0.580\t1\tすみません。すくさ、何を記憶していないのか。\n"
+            + "D\t5000\t7000\tit\t0.990\t0.900\tVa bene.\n"
+            + "A\t5000\t7000\tja\t0.010\t0.400\t0\tバベネ\n");
+        eq(r.detti.size(), 2, "microfono: due tratti scelti");
+        eq(r.altre.size(), 1, "microfono: solo l'altra lettura da mostrare");
+        eq(r.testo(), "Scusa, non ricordo come continua. Va bene.", "microfono: testo scelto");
+        eq(r.alternativa(), "すみません。すくさ、何を記憶していないのか。 Va bene.", "microfono: alternativa (tratto incerto cambiato)");
+        r = VoceMicrofono.leggi("D\t0\t900\tja\t0.95\t0.8\tはい\nA\t0\t900\tit\t0.05\t0.2\t0\tHai\n");
+        eq(r.alternativa(), "", "microfono: scelta sicura, niente alternativa");
+        r = VoceMicrofono.leggi("D\t0\t900\tja\t0.6\t0.5\tはい\nA\t0\t900\tit\t0.4\t0.3\t1\tGrazie per la visione\n");
+        eq(r.alternativa(), "", "microfono: alternativa inventata scartata");
+        r = VoceMicrofono.leggi("A\t0\t900\tit\t0.4\t0.3\t1\n");
+        eq(r.altre.size(), 0, "microfono: riga A rovinata saltata");
+        check(!VoceMicrofono.inventata("Cosa dicono i sottotitoli?"), "microfono: 'sottotitoli' da solo non e' inventato");
+        check(!VoceMicrofono.inventata("Grazie per l'aiuto"), "microfono: un grazie vero resta");
     }
 
     static void rapportoAsr() {

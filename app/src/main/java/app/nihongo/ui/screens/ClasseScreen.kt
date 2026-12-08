@@ -53,6 +53,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -61,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,6 +95,10 @@ import app.nihongo.data.ChatStore
 import app.nihongo.data.Classe
 import app.nihongo.data.SecureStore
 import app.nihongo.data.Settings
+import app.nihongo.asr.ModelloAsr
+import app.nihongo.asr.VoceWhisper
+import app.nihongo.asr.WhisperNativo
+import app.nihongo.media.AscoltoWhisper
 import app.nihongo.media.Ascoltatore
 import app.nihongo.media.VoceMisaki
 import app.nihongo.ui.ControlliVoce
@@ -502,38 +508,59 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
         if (ultimo >= 0) listState.animateScrollToItem(ultimo)
     }
 
-    // --- Voce: due microfoni, italiano e giapponese ---
+    // --- Voce: un solo microfono. Con il modello del microfono (Whisper sul telefono) capisce l'italiano e il
+    // giapponese insieme; senza, ascolta con Google nella lingua che Misaki si aspetta (si cambia mentre ascolta). ---
     var registrando by remember { mutableStateOf(false) }
-    /** Turno aperto con un tocco: resta aperto finche' non si tocca di nuovo un microfono. */
+    /** Turno aperto con un tocco: resta aperto finche' non si tocca di nuovo il microfono. */
     var aperto by remember { mutableStateOf(false) }
     var linguaAscolto by remember { mutableStateOf(Ascoltatore.GIAPPONESE) }
     var prontoAscolto by remember { mutableStateOf(false) }
     var parziale by remember { mutableStateOf("") }
     var livello by remember { mutableStateOf(0f) }
     var avvisoVoce by remember { mutableStateOf<String?>(null) }
+    /** Turno chiuso: Whisper sta trascrivendo. */
+    var trascrive by remember { mutableStateOf(false) }
+    /** Il turno in corso usa il microfono bilingue (Whisper), non Google. */
+    var turnoBilingue by remember { mutableStateOf(false) }
+    var versioneMicrofono by remember { mutableIntStateOf(0) }
+    val microfonoPronto = remember { if (VoceWhisper.pronto(ctx)) ModelloAsr.Stato.Pronto else ModelloAsr.Stato.Assente }
+    val statoMicrofono by rememberStatoModello(versioneMicrofono, ModelloAsr.voce(ctx), microfonoPronto)
+    val bilingue = statoMicrofono is ModelloAsr.Stato.Pronto && WhisperNativo.disponibile
     val vibra = LocalHapticFeedback.current
+
+    /** Fine di un turno (Google o Whisper): la frase va a Misaki, oppure si dice cosa non ha funzionato. */
+    val fineAscolto: (List<String>, String?) -> Unit = { trascrizioni, errore ->
+        registrando = false
+        aperto = false
+        prontoAscolto = false
+        trascrive = false
+        parziale = ""
+        if (trascrizioni.isNotEmpty()) {
+            vm.send(Parlato.messaggioVocale(trascrizioni.first(), trascrizioni.drop(1)))
+        } else {
+            avvisoVoce = if (errore != null) "Non ho capito ($errore): riprova." else "Non ho sentito niente: riprova."
+        }
+    }
     val ascoltatore = remember {
         Ascoltatore(
             ctx = ctx,
             onPronto = { prontoAscolto = true },
             onParziale = { parziale = it },
             onLivello = { livello = it },
-            onFine = { trascrizioni, errore ->
-                registrando = false
-                aperto = false
-                prontoAscolto = false
-                parziale = ""
-                if (trascrizioni.isNotEmpty()) {
-                    vm.send(Parlato.messaggioVocale(trascrizioni.first(), trascrizioni.drop(1)))
-                } else {
-                    avvisoVoce = if (errore != null) "Non ho capito ($errore): tieni premuto e riprova."
-                    else "Non ho sentito niente: tieni premuto e riprova."
-                }
-            },
+            onFine = fineAscolto,
+        )
+    }
+    val ascoltoBilingue = remember {
+        AscoltoWhisper(
+            ctx = ctx,
+            onPronto = { prontoAscolto = true },
+            onLivello = { livello = it },
+            onTrascrive = { trascrive = true },
+            onFine = fineAscolto,
         )
     }
     val permessoMicrofono = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        avvisoVoce = if (ok) "Microfono concesso: ora tieni premuto e parla." else "Senza microfono si puo' solo scrivere."
+        avvisoVoce = if (ok) "Microfono concesso: ora tocca il microfono e parla." else "Senza microfono si puo' solo scrivere."
     }
 
     fun inizioAscolto(lingua: String): Boolean {
@@ -542,7 +569,8 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
             permessoMicrofono.launch(Manifest.permission.RECORD_AUDIO)
             return false
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
+        val conWhisper = bilingue
+        if (!conWhisper && !SpeechRecognizer.isRecognitionAvailable(ctx)) {
             avvisoVoce = "Il riconoscimento vocale non è disponibile: apri il Controllo voce nelle Impostazioni."
             return false
         }
@@ -551,11 +579,23 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
         parziale = ""
         livello = 0f
         prontoAscolto = false
+        trascrive = false
         linguaAscolto = lingua
+        turnoBilingue = conWhisper
         registrando = true
-        val ultimaMisaki = vm.msgs.lastOrNull { it.role == "assistant" }?.text.orEmpty()
-        ascoltatore.inizia(Parlato.testoParlato(ultimaMisaki).lines(), lingua)
+        if (conWhisper) {
+            // italiano e giapponese insieme; se il modello e' incerto vince la lingua che Misaki si aspetta
+            ascoltoBilingue.inizia(vm.linguaAttesa)
+        } else {
+            val ultimaMisaki = vm.msgs.lastOrNull { it.role == "assistant" }?.text.orEmpty()
+            ascoltatore.inizia(Parlato.testoParlato(ultimaMisaki).lines(), lingua)
+        }
         return true
+    }
+
+    /** Il turno e' finito (secondo tocco o dito alzato): parte la frase. */
+    fun finisciAscolto() {
+        if (turnoBilingue) ascoltoBilingue.finisci() else ascoltatore.finisci()
     }
 
     /** La lingua del microfono: quella che Misaki si aspetta (si cambia mentre ascolta). */
@@ -567,9 +607,9 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
      */
     fun premuto(lingua: String): Boolean {
         if (registrando) {
-            if (aperto) {
+            if (aperto && !trascrive) {
                 aperto = false
-                ascoltatore.finisci()
+                finisciAscolto()
             }
             return false
         }
@@ -581,15 +621,17 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
         when {
             !registrando -> aperto = false // l'ascolto e' gia' finito da solo
             durataMs < 400 -> aperto = true
-            else -> ascoltatore.finisci()
+            else -> finisciAscolto()
         }
     }
 
     fun annullaAscolto() {
         ascoltatore.annulla()
+        ascoltoBilingue.annulla()
         registrando = false
         aperto = false
         prontoAscolto = false
+        trascrive = false
         parziale = ""
     }
 
@@ -611,7 +653,14 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
         onDispose {
             VoceMisaki.ferma()
             ascoltatore.annulla()
+            ascoltoBilingue.annulla()
         }
+    }
+
+    // Il modello del microfono si carica appena si entra (il primo ascolto non aspetta) e si libera dopo.
+    DisposableEffect(bilingue) {
+        if (bilingue) VoceWhisper.usa(ctx)
+        onDispose { if (bilingue) VoceWhisper.lascia() }
     }
 
     // Misaki legge da sola la risposta appena arrivata (italiano e giapponese, ciascuno con la sua voce).
@@ -816,7 +865,11 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         when {
+                            turnoBilingue && trascrive -> "Trascrivo quello che hai detto…"
                             !prontoAscolto -> "Un attimo…"
+                            turnoBilingue && aperto ->
+                                "Ti ascolto, in italiano o in giapponese: quando hai finito tocca di nuovo il microfono"
+                            turnoBilingue -> "Ti ascolto, in italiano o in giapponese: lascia il tasto quando hai finito"
                             linguaAscolto == Ascoltatore.ITALIANO && aperto ->
                                 "Misaki ti ascolta in italiano: parla con calma, poi tocca di nuovo il microfono"
                             linguaAscolto == Ascoltatore.ITALIANO -> "Misaki ti ascolta in italiano: parla pure"
@@ -828,20 +881,30 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
                     )
                     TextButton(onClick = { annullaAscolto() }) { Text("Annulla", color = Pal.Muted, fontSize = 13.sp) }
                 }
-                // la lingua l'ha scelta Misaki; se vuoi parlare nell'altra, un tocco qui e si riascolta da capo
-                TextButton(onClick = { cambiaLingua() }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                    Text(
-                        if (linguaAscolto == Ascoltatore.ITALIANO) "Voglio parlare in giapponese" else "Voglio parlare in italiano",
-                        color = Pal.Accent, fontSize = 13.sp,
-                    )
+                // con Google la lingua l'ha scelta Misaki; per parlare nell'altra, un tocco qui e si riascolta da capo
+                if (!turnoBilingue) {
+                    TextButton(onClick = { cambiaLingua() }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                        Text(
+                            if (linguaAscolto == Ascoltatore.ITALIANO) "Voglio parlare in giapponese" else "Voglio parlare in italiano",
+                            color = Pal.Accent, fontSize = 13.sp,
+                        )
+                    }
                 }
-                Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).background(Pal.Surface2, RoundedCornerShape(2.dp))) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(if (prontoAscolto) livello.coerceIn(0.03f, 1f) else 0f)
-                            .height(4.dp)
-                            .background(Pal.Accent, RoundedCornerShape(2.dp))
+                if (trascrive) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp),
+                        color = Pal.Accent,
+                        trackColor = Pal.Surface2,
                     )
+                } else {
+                    Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).background(Pal.Surface2, RoundedCornerShape(2.dp))) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(if (prontoAscolto) livello.coerceIn(0.03f, 1f) else 0f)
+                                .height(4.dp)
+                                .background(Pal.Accent, RoundedCornerShape(2.dp))
+                        )
+                    }
                 }
                 if (parziale.isNotEmpty()) {
                     Text(parziale, color = Pal.Muted, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
@@ -864,6 +927,21 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
         // Pausa e Ferma mentre Misaki parla
         ControlliVoce(Modifier.background(Pal.Nav).padding(top = 6.dp))
 
+        // Finche' manca il modello del microfono: una riga per scaricarlo (poi il microfono capisce le due lingue)
+        if (!bilingue && !registrando) {
+            RigaScaricaMicrofono(
+                statoMicrofono,
+                onScarica = {
+                    ModelloAsr.scarica(ctx, ModelloAsr.voce(ctx))
+                    versioneMicrofono++
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Pal.Nav)
+                    .padding(start = 18.dp, end = 8.dp, top = 6.dp),
+            )
+        }
+
         // Domande lampo, come alzare la mano in classe
         val pronta = aperta && visibili.isNotEmpty() && !vm.busy
         Row(
@@ -880,7 +958,7 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
             Lampo("Andiamo avanti", pronta) { invia("Ho capito, andiamo avanti.") }
         }
 
-        // Microfono italiano, scrittura, microfono giapponese
+        // Microfono e scrittura
         Row(
             Modifier
                 .fillMaxWidth()
@@ -888,10 +966,15 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // un solo microfono: ascolta nella lingua che Misaki si aspetta (scritta sotto), si cambia mentre ascolta
+            // un solo microfono: con Whisper italiano e giapponese insieme; con Google la lingua che Misaki si
+            // aspetta (scritta sotto), che si cambia mentre ascolta
             TastoMicrofono(
-                etichetta = if ((if (registrando) linguaAscolto else linguaMicrofono) == Ascoltatore.ITALIANO) "IT" else "日本",
-                abilitato = aperta && !vm.busy,
+                etichetta = when {
+                    (if (registrando) turnoBilingue else bilingue) -> "IT·日本"
+                    (if (registrando) linguaAscolto else linguaMicrofono) == Ascoltatore.ITALIANO -> "IT"
+                    else -> "日本"
+                },
+                abilitato = aperta && !vm.busy && !trascrive,
                 inUso = registrando,
                 aperto = aperto,
                 onPremuto = { premuto(linguaMicrofono) },

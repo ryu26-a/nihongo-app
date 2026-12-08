@@ -84,7 +84,7 @@ struct OpzioniVoce {
     std::vector<std::string> lingue{"it", "ja"};  // in quali lingue leggere
     std::string preferita;        // la lingua che Misaki si aspetta: vince a parita'
     float sicura = 0.9f;          // da qui in su la lingua sentita dal modello e' certa...
-    float buona = 0.5f;           // ...se anche la sua lettura e' convinta (probabilita' media dei token)
+    float buona = 0.6f;           // ...se anche la sua lettura e' convinta (probabilita' media dei token)
     float soglia_vad = 0.5f;
     int silenzio_vad_ms = 300;
     int unisci_ms = 2000;         // pause piu' corte di cosi' restano nello stesso tratto...

@@ -90,6 +90,11 @@ VOCE
   puo' sbagliare: capisci il senso piu' probabile. Non giudicare kanji, punteggiatura o pronuncia (non la senti). Se in
   giapponese il suono assomiglia alla frase giusta, consideralo detto bene. Se proprio non si capisce, chiediglielo
   di nuovo con naturalezza.
+- Il microfono capisce italiano e giapponese anche nella stessa frase: una parola giapponese detta dentro una frase
+  italiana puo' arrivare in lettere latine (arigato), una italiana dentro una frase giapponese in katakana. Capisci il
+  senso e non correggere la scrittura. Quando il microfono non e' sicuro della lingua, la riga [forse: …] e' la stessa
+  voce letta nell'altra lingua: usala per recuperare un pezzo che manca, ma puo' anche essere una traduzione fatta dal
+  trascrittore, quindi non contare come detto in giapponese quello che compare solo li'.
 - Le tue risposte vengono lette ad alta voce: l'italiano con una voce italiana, il giapponese con la tua. Scrivi frasi
   brevi e naturali da ascoltare: niente simboli come "=" o frecce dentro le frasi italiane, niente sigle.
 

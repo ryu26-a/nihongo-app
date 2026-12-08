@@ -103,8 +103,9 @@ jobs:
             # revisione fissa: e' la stessa che scarica l'app
             get anime-q8_0.bin https://huggingface.co/Aratako/anime-whisper-ggml/resolve/35b467f144c62a3ab2d84bfbb517d6af5135444a/ggml-anime-whisper-q8_0.bin
           fi
-          for v in small-q8_0 medium-q8_0 large-v3-turbo-q8_0; do
-            get $v.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-$v.bin
+          # stessa revisione che scarica l'app (ModelloAsr.VOCE_PRECISA e VOCE_VELOCE)
+          for v in small-q8_0 medium-q8_0; do
+            get $v.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-$v.bin
           done
           cp whisper.cpp/models/for-tests-silero-v6.2.0-ggml.bin m/vad.bin
           sha256sum m/*.bin; ls -l m
@@ -115,9 +116,9 @@ jobs:
           mkdir -p out
           python3 tools/asr/voce_prova.py genera voce
           T=$(nproc)
-          # Sul Pixel una passata dell'encoder grande (Anime Whisper = stesso encoder di large-v3-turbo) dura ~5,5 s:
-          # con il tempo di turbo qui si stima quello degli altri sul telefono.
-          for v in small-q8_0 medium-q8_0 large-v3-turbo-q8_0; do
+          # Giro 2 (08/12, docs/SVILUPPO.md): turbo non conviene (encoder grande, ~5,5 s a passata sul Pixel come
+          # Anime Whisper, e sull'accento non meglio di medium): si provano i due modelli dell'app.
+          for v in small-q8_0 medium-q8_0; do
             [ -f m/$v.bin ] || { echo "salto $v: manca il modello"; continue; }
             echo "=== $v ==="
             ./build/asr/prova --modello m/$v.bin --vad m/vad.bin --voce voce/lista.tsv --out out/voce-$v.tsv --threads $T 2> out/voce-$v.log

@@ -42,6 +42,10 @@ object Settings {
     fun modoVoce(ctx: Context) = prefs(ctx).getBoolean("modo_voce", false)
     fun setModoVoce(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("modo_voce", v).apply()
 
+    /** Microfono italiano + giapponese: modello veloce (Whisper small) invece di quello preciso (Whisper medium). */
+    fun microfonoVeloce(ctx: Context) = prefs(ctx).getBoolean("microfono_veloce", false)
+    fun setMicrofonoVeloce(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("microfono_veloce", v).apply()
+
     /** In classe Misaki legge da sola le sue risposte (italiano e giapponese, ciascuno con la sua voce). */
     fun classeVoce(ctx: Context) = prefs(ctx).getBoolean("classe_voce", true)
     fun setClasseVoce(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("classe_voce", v).apply()

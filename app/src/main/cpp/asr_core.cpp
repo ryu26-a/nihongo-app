@@ -140,7 +140,7 @@ bool leggi_in(whisper_context * ctx, int lang_id, int max_token, int threads, Ri
     int n_past = 4;
     int riga = 3;  // i logit stanno nella riga dell'ultimo token passato al decoder
     std::vector<whisper_token> uscita;
-    double somma = 0;
+    std::vector<double> prob;  // probabilita' di ogni token scelto (stessa lunghezza di uscita)
     for (int passo = 0; passo < max_token; ++passo) {
         if (fermati(cb)) {
             errore = "annullato";
@@ -165,8 +165,11 @@ bool leggi_in(whisper_context * ctx, int lang_id, int max_token, int threads, Ri
             z += std::exp(static_cast<double>(lg[t] - massimo));
         }
         uscita.push_back(scelto);
-        somma += 1.0 / z;
-        if (giro(uscita)) break;
+        prob.push_back(1.0 / z);
+        if (giro(uscita)) {
+            prob.resize(uscita.size());
+            break;
+        }
         if (whisper_decode(ctx, &scelto, 1, n_past, threads) != 0) {
             errore = "il decoder si e' fermato";
             return false;
@@ -179,7 +182,9 @@ bool leggi_in(whisper_context * ctx, int lang_id, int max_token, int threads, Ri
         const char * s = whisper_token_to_str(ctx, t);
         if (s) testo += s;
     }
-    p = uscita.empty() ? 0.0f : static_cast<float>(somma / uscita.size());
+    double somma = 0;
+    for (double v : prob) somma += v;
+    p = prob.empty() ? 0.0f : static_cast<float>(somma / prob.size());
     return true;
 }
 

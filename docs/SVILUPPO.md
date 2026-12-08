@@ -59,7 +59,9 @@ sulla tela "Nihongo — bozze app" su claude.ai.
   `Giapponese` (Kuromoji: parole, letture, tipo in italiano), `VoceCheck` (controllo voce), `VoceMisaki` (la voce di Misaki).
 - `asr/` (sottotitoli dall'audio): `WhisperNativo` (funzioni native, controllo della CPU prima di caricare la libreria),
   `AudioEpisodio` (MediaExtractor+MediaCodec → mono 16 kHz float in un file), `ModelloAsr` (scaricamento con
-  DownloadManager, verifica SHA-256, VAD dall'APK), `TrascrizioneService` (servizio in primo piano, pezzi, ripresa).
+  DownloadManager, verifica SHA-256, VAD dall'APK; anche i modelli del microfono), `TrascrizioneService` (servizio in
+  primo piano, pezzi, ripresa), `VoceWhisper` (modello del microfono aperto, trascrizione su un thread solo).
+  In `media/`: `AscoltoWhisper` (registrazione del microfono unico) accanto ad `Ascoltatore` (Google).
   Codice nativo in `app/src/main/cpp/` (`asr_core` senza Android, `asr_jni`, `CMakeLists.txt`).
 - `ui/`: `Theme` (colori `Pal`), `App` (schede + schermate sopra: percorso e player), `Components`.
 - `ui/screens/`: `SenseiScreen` (+ `SenseiViewModel`), `ClasseScreen` (scheda Classe, `LezioneScreen`,
@@ -308,6 +310,43 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   dell'app) e `Claude.send(cache = true)` mette in cache prompt e conversazione: dal secondo turno si rilegge a un
   decimo del prezzo. Storia fino a 100 messaggi, risposte fino a 2000 token.
 
+## Microfono unico: italiano e giapponese (08/12/2026)
+
+- Richiesta di Giuseppe (dopo il microfono unico con Google, che ascolta una lingua per volta): "il solo microfono
+  pero' deve racchiudere giapponese e italiano". Con il riconoscitore di Google non si puo' (una lingua per sessione;
+  il cambio automatico di Android 14 vuole il riconoscimento sul telefono, che su GrapheneOS non c'e'), quindi il
+  microfono passa a whisper.cpp, gia' nell'app per i sottotitoli, con un Whisper multilingue.
+- Come lavora (`asr_core.cpp`, `Trascrittore::ascolta`): l'app registra lei l'audio (`media/AscoltoWhisper`,
+  `AudioRecord` VOICE_RECOGNITION, 16 kHz, di fila: niente parole perse tra le pause, coda di 400 ms, chiusura da sola
+  dopo 3 minuti o 30 s senza voce); a fine turno Silero VAD trova i tratti (pause sotto 2 s restano insieme, tratti
+  fino a 25 s); per ogni tratto **una sola passata dell'encoder** e poi un decoder greedy per lingua (`leggi_in`, come
+  whisper_full con greedy/no_timestamps/suppress_blank ma senza rifare l'encoder): il passo col solo SOT da' quanto il
+  modello sente italiano e giapponese (softmax sulle due), poi il tratto si legge in tutte e due. Il decoder costa
+  ~10% dell'encoder. Scelta: se la lingua sentita e' sicura (>= 0,9) e la sua lettura convinta (probabilita' media dei
+  token >= 0,6) vince lei; se una lettura non torna con la sua scrittura (giapponese senza kana/kanji, italiano con
+  kana/kanji) vince l'altra; altrimenti vince la lettura piu' convinta, a parita' (0,05) la lingua che Misaki si
+  aspetta (`linguaAttesa` dal REGISTRO; in Sensei il giapponese), e l'altra lettura va a Misaki nella riga
+  `[forse: …]` (il prompt spiega che puo' essere una traduzione del trascrittore). Righe "D" (scelta) e "A" (altre,
+  con 1 se da mostrare) lette da `core/VoceMicrofono` (frasi inventate tolte anche in italiano, test in CoreTest).
+- `asr/VoceWhisper`: modello aperto mentre Classe/Sensei sono aperte (un minuto dopo si chiude), un thread solo,
+  thread come per i sottotitoli. `ModelloAsr` gestisce piu' modelli (chiavi delle preferenze per modello, quelle
+  storiche restano per Anime Whisper). Senza modello resta Google (lingua che Misaki si aspetta, cambio mentre ascolta).
+- Banco di prova (`tools/asr/voce_prova.py`, `prova --voce`): 20 frasi sintetiche (Pico it-IT per l'italiano,
+  OpenJTalk per il giapponese, giapponese letto dalla voce italiana come accento forte, frasi miste). Giro 1 (lingua
+  scelta e poi whisper_full, due passate): small 13/14 lingue giuste ("Si'" letto come giapponese), medium e turbo
+  14/14; giapponese pulito perfetto per tutti; accento: tutti sbagliano la lingua. Giro 2 (una passata, letture in
+  entrambe): small 14/14, CER italiano 0,031, accento ancora male (2 su 3 illeggibili); **medium 14/14, CER italiano
+  0,019, accento 3 su 3 recuperati** ("私はジュセフです", "これはいくらですか", "Arigatou gozaimasu."); turbo 14/14
+  ma accento non meglio di medium. Frase mista con pausa corta: un tratto solo, una lingua; con medium l'altra lettura
+  recupera il pezzo ("では、言ってみよう。おはようございます。"); "すみません" + italiano resta perso (limite noto).
+- Tempi: encoder small : medium : turbo = 0,17-0,22 : 0,57-0,70 : 1 sui due runner (Intel con AMX e AMD, tempi
+  assoluti molto diversi). Sul Pixel una passata dell'encoder grande vale ~5,5 s (Anime Whisper, stesso encoder di
+  turbo): stima per turno **small ~1-1,5 s, medium ~3,5-4,5 s**, turbo ~6 s. Scelto **medium come predefinito**
+  (Giuseppe e' principiante con l'accento italiano: e' la cosa che conta), small come "veloce" nelle Impostazioni
+  (`Settings.microfonoVeloce`). Da misurare sul telefono vero.
+- Possibile leva se medium e' lento: `audio_ctx` ridotto per i turni corti (whisper.cpp non lo espone senza
+  whisper_full; con Anime Whisper aveva fatto ripetere e inventare: andrebbe provato sul banco).
+
 ## Prossimi passi
 
 1. In classe: prove vere (ritmo delle lezioni, lunghezza dei messaggi, voce italiana disponibile sul telefono, costi).
@@ -316,8 +355,8 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
 3. Kanji: eventuali ritocchi dopo l'uso vero (velocita' dei nuovi, gruppi, trucchi).
 4. **Ripasso** con ripetizione dilazionata (flashcard dalle frasi salvate, voce originale dall'episodio).
 5. Possibili: traccia di sottotitoli interna agli .mp4 (tx3g), schermo intero orizzontale nel player.
-6. Risposte a voce senza Google: con Anime Whisper ogni risposta costerebbe una passata intera (secondi di attesa) e il
-   modello tende a "correggere" verso il giapponese degli anime: per ora resta il riconoscimento di Google.
+6. Microfono unico (Whisper medium/small sul telefono): misurare tempi veri e capire se l'accento vero di Giuseppe
+   viene capito; se medium e' lento, provare audio_ctx ridotto sul banco.
 
 ## Note pratiche per chi riprende
 

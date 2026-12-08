@@ -53,6 +53,13 @@ object WhisperNativo {
         maxParlatoS: Float, unisciMs: Int, maxGruppoS: Float,
     ): ByteArray?
 
+    /**
+     * Il microfono: pcm come sopra. Il VAD trova i tratti di parlato; per ognuno il modello (multilingue) sceglie la
+     * lingua fra [lingue] (codici separati da virgola, "it,ja") e lo trascrive. [preferita]: la lingua attesa, presa
+     * quando il modello e' incerto ("" = nessuna). Righe "D" e "#" (vedi core.VoceMicrofono); null = errore o annullato.
+     */
+    @JvmStatic external fun ascolta(h: Long, pcm: ByteBuffer, n: Int, threads: Int, lingue: String, preferita: String): ByteArray?
+
     /** Avanzamento del lavoro in corso, da 0 a 1000. */
     @JvmStatic external fun progresso(h: Long): Int
     @JvmStatic external fun annulla(h: Long)

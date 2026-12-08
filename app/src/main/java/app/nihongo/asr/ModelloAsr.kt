@@ -7,12 +7,23 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Il modello che ascolta gli episodi (Anime Whisper, convertito per whisper.cpp) e il VAD che trova dove
- * si parla. Il modello e' grosso: si scarica una volta da Hugging Face, a una revisione fissa, e si
- * controlla l'impronta SHA-256 prima di usarlo. Il VAD (meno di 1 MB) e' dentro l'APK.
+ * I modelli di whisper.cpp sul telefono: quello che ascolta gli episodi (Anime Whisper) e quello del microfono
+ * (un Whisper multilingue, per l'italiano e il giapponese insieme), piu' il VAD che trova dove si parla. I modelli
+ * sono grossi: si scaricano una volta da Hugging Face, a una revisione fissa, e si controlla l'impronta SHA-256
+ * prima di usarli. Il VAD (meno di 1 MB) e' dentro l'APK. Ogni funzione vale per il modello indicato (di solito
+ * quello dei sottotitoli, [attuale]).
  */
 object ModelloAsr {
-    class Info(val nome: String, val file: String, val url: String, val byte: Long, val sha256: String) {
+    /** [chiave]: prefisso delle sue voci nelle preferenze ("" = quelle storiche, del modello dei sottotitoli). */
+    class Info(
+        val nome: String,
+        val file: String,
+        val url: String,
+        val byte: Long,
+        val sha256: String,
+        val chiave: String = "",
+        val titolo: String = "Nihongo · modello per i sottotitoli",
+    ) {
         /** In MB "da telefono" (1 MB = 1.000.000 byte), come li mostra Android. */
         val mb: Long get() = (byte + 500_000) / 1_000_000
     }
@@ -31,6 +42,35 @@ object ModelloAsr {
     )
     val attuale: Info get() = ANIME
 
+    /**
+     * Il microfono, versione precisa (predefinita): Whisper medium di OpenAI (multilingue, licenza MIT), conversione
+     * ggml di whisper.cpp quantizzata a 8 bit. Sul banco di prova capisce molto meglio di small il giapponese detto con
+     * l'accento italiano; costa qualche secondo in piu' a ogni risposta (vedi docs/SVILUPPO.md).
+     */
+    val VOCE_PRECISA = Info(
+        nome = "Whisper medium",
+        file = "whisper-medium-q8_0.bin",
+        url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-medium-q8_0.bin",
+        byte = 823_369_779L,
+        sha256 = "42a1ffcbe4167d224232443396968db4d02d4e8e87e213d3ee2e03095dea6502",
+        chiave = "voce_medium",
+        titolo = "Nihongo · modello per il microfono",
+    )
+
+    /** Il microfono, versione veloce: Whisper small (stessa provenienza), piu' rapido ma meno bravo con l'accento. */
+    val VOCE_VELOCE = Info(
+        nome = "Whisper small",
+        file = "whisper-small-q8_0.bin",
+        url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q8_0.bin",
+        byte = 264_464_607L,
+        sha256 = "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f",
+        chiave = "voce_small",
+        titolo = "Nihongo · modello per il microfono",
+    )
+
+    /** Il modello del microfono scelto nelle Impostazioni (preciso, se non si e' scelto altro). */
+    fun voce(ctx: Context): Info = if (app.nihongo.data.Settings.microfonoVeloce(ctx)) VOCE_VELOCE else VOCE_PRECISA
+
     private const val VAD_ASSET = "asr/silero-v6.2.0.bin"
     /** Dimensione del VAD nell'APK (gli asset sono compressi: la si confronta con il file gia' copiato). */
     private const val VAD_BYTE = 885098L
@@ -40,8 +80,11 @@ object ModelloAsr {
     fun cartella(ctx: Context): File =
         (ctx.getExternalFilesDir("modelli") ?: File(ctx.filesDir, "modelli")).apply { mkdirs() }
 
-    fun file(ctx: Context): File = File(cartella(ctx), attuale.file)
-    private fun parziale(ctx: Context): File = File(cartella(ctx), attuale.file + ".part")
+    fun file(ctx: Context, m: Info = attuale): File = File(cartella(ctx), m.file)
+    private fun parziale(ctx: Context, m: Info): File = File(cartella(ctx), m.file + ".part")
+
+    /** Nome della voce [nome] nelle preferenze per il modello [m]. */
+    private fun k(m: Info, nome: String) = if (m.chiave.isEmpty()) nome else "${m.chiave}.$nome"
 
     /** Il file del VAD, copiato dall'APK la prima volta (whisper.cpp vuole un percorso). */
     fun vad(ctx: Context): File {
@@ -68,37 +111,37 @@ object ModelloAsr {
     }
 
     /** Pronto da usare (scaricato e controllato)? Veloce: non rilegge il file. */
-    fun pronto(ctx: Context): Boolean {
-        val f = file(ctx)
-        return f.length() == attuale.byte && prefs(ctx).getString("verificato", null) == firma(f)
+    fun pronto(ctx: Context, m: Info = attuale): Boolean {
+        val f = file(ctx, m)
+        return f.length() == m.byte && prefs(ctx).getString(k(m, "verificato"), null) == firma(m, f)
     }
 
-    private fun firma(f: File) = "${attuale.sha256}|${f.length()}|${f.lastModified()}"
+    private fun firma(m: Info, f: File) = "${m.sha256}|${f.length()}|${f.lastModified()}"
 
     /** Lo stato da mostrare. Non fa lavori lunghi (la verifica e' in verifica()). */
     @Synchronized
-    fun stato(ctx: Context): Stato {
-        if (pronto(ctx)) return Stato.Pronto
-        prefs(ctx).getString("errore", null)?.let { return Stato.Errore(it) }
-        val id = prefs(ctx).getLong("download", -1L)
+    fun stato(ctx: Context, m: Info = attuale): Stato {
+        if (pronto(ctx, m)) return Stato.Pronto
+        prefs(ctx).getString(k(m, "errore"), null)?.let { return Stato.Errore(it) }
+        val id = prefs(ctx).getLong(k(m, "download"), -1L)
         if (id < 0) return Stato.Assente
         val dm = ctx.getSystemService(DownloadManager::class.java) ?: return Stato.Assente
         dm.query(DownloadManager.Query().setFilterById(id)).use { c ->
             if (!c.moveToFirst()) {
-                prefs(ctx).edit().remove("download").apply()
+                prefs(ctx).edit().remove(k(m, "download")).apply()
                 return Stato.Assente
             }
             val stato = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
             val fatti = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-            val totale = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)).let { if (it > 0) it else attuale.byte }
+            val totale = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)).let { if (it > 0) it else m.byte }
             val motivo = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
             return when (stato) {
                 DownloadManager.STATUS_SUCCESSFUL -> Stato.DaVerificare
                 DownloadManager.STATUS_FAILED -> {
                     dm.remove(id)
-                    prefs(ctx).edit().remove("download").apply()
-                    parziale(ctx).delete()
-                    Stato.Errore(erroreScaricamento(motivo))
+                    prefs(ctx).edit().remove(k(m, "download")).apply()
+                    parziale(ctx, m).delete()
+                    Stato.Errore(erroreScaricamento(motivo, m))
                 }
                 DownloadManager.STATUS_PAUSED -> Stato.Scarica(fatti, totale, pausa(motivo))
                 else -> Stato.Scarica(fatti, totale, null)
@@ -113,8 +156,8 @@ object ModelloAsr {
         else -> "in pausa"
     }
 
-    private fun erroreScaricamento(motivo: Int) = when (motivo) {
-        DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Spazio insufficiente sul telefono (servono ${attuale.mb} MB)."
+    private fun erroreScaricamento(motivo: Int, m: Info) = when (motivo) {
+        DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Spazio insufficiente sul telefono (servono ${m.mb} MB)."
         DownloadManager.ERROR_CANNOT_RESUME -> "Lo scaricamento si è interrotto e non può riprendere: riprova."
         DownloadManager.ERROR_HTTP_DATA_ERROR, DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "Il server non ha risposto bene ($motivo): riprova più tardi."
         else -> "Scaricamento non riuscito (codice $motivo): riprova."
@@ -122,39 +165,39 @@ object ModelloAsr {
 
     /** Fa partire lo scaricamento con il gestore di Android (continua anche se l'app si chiude). */
     @Synchronized
-    fun scarica(ctx: Context) {
-        annullaScaricamento(ctx)
-        prefs(ctx).edit().remove("errore").remove("verificato").apply()
-        file(ctx).delete()
-        parziale(ctx).delete()
+    fun scarica(ctx: Context, m: Info = attuale) {
+        annullaScaricamento(ctx, m)
+        prefs(ctx).edit().remove(k(m, "errore")).remove(k(m, "verificato")).apply()
+        file(ctx, m).delete()
+        parziale(ctx, m).delete()
         val dm = ctx.getSystemService(DownloadManager::class.java) ?: return
-        val req = DownloadManager.Request(Uri.parse(attuale.url))
-            .setTitle("Nihongo · modello per i sottotitoli")
-            .setDescription("${attuale.nome}, ${attuale.mb} MB")
+        val req = DownloadManager.Request(Uri.parse(m.url))
+            .setTitle(m.titolo)
+            .setDescription("${m.nome}, ${m.mb} MB")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-            .setDestinationInExternalFilesDir(ctx, "modelli", attuale.file + ".part")
+            .setDestinationInExternalFilesDir(ctx, "modelli", m.file + ".part")
             .setAllowedOverMetered(true)
             .setAllowedOverRoaming(false)
-        prefs(ctx).edit().putLong("download", dm.enqueue(req)).apply()
+        prefs(ctx).edit().putLong(k(m, "download"), dm.enqueue(req)).apply()
     }
 
     @Synchronized
-    fun annullaScaricamento(ctx: Context) {
-        val id = prefs(ctx).getLong("download", -1L)
+    fun annullaScaricamento(ctx: Context, m: Info = attuale) {
+        val id = prefs(ctx).getLong(k(m, "download"), -1L)
         if (id >= 0) ctx.getSystemService(DownloadManager::class.java)?.remove(id)
-        prefs(ctx).edit().remove("download").apply()
-        parziale(ctx).delete()
+        prefs(ctx).edit().remove(k(m, "download")).apply()
+        parziale(ctx, m).delete()
     }
 
     @Synchronized
-    fun elimina(ctx: Context) {
-        annullaScaricamento(ctx)
-        file(ctx).delete()
-        prefs(ctx).edit().remove("verificato").remove("errore").apply()
+    fun elimina(ctx: Context, m: Info = attuale) {
+        annullaScaricamento(ctx, m)
+        file(ctx, m).delete()
+        prefs(ctx).edit().remove(k(m, "verificato")).remove(k(m, "errore")).apply()
     }
 
-    fun dimenticaErrore(ctx: Context) {
-        prefs(ctx).edit().remove("errore").apply()
+    fun dimenticaErrore(ctx: Context, m: Info = attuale) {
+        prefs(ctx).edit().remove(k(m, "errore")).apply()
     }
 
     /**
@@ -162,26 +205,26 @@ object ModelloAsr {
      * Lavoro lungo (legge tutto il file): fuori dal thread principale. Una verifica alla volta.
      */
     @Synchronized
-    fun verifica(ctx: Context): Stato {
-        val prima = stato(ctx)
+    fun verifica(ctx: Context, m: Info = attuale): Stato {
+        val prima = stato(ctx, m)
         if (prima !is Stato.DaVerificare) return prima
-        val p = parziale(ctx)
-        val id = prefs(ctx).getLong("download", -1L)
+        val p = parziale(ctx, m)
+        val id = prefs(ctx).getLong(k(m, "download"), -1L)
         val esito = when {
             !p.exists() -> "Il file scaricato non si trova: riprova."
-            p.length() != attuale.byte -> "Il file scaricato ha una dimensione diversa da quella attesa: riprova."
-            sha256(p) != attuale.sha256 -> "Il file scaricato non corrisponde all'originale (impronta diversa): riprova."
+            p.length() != m.byte -> "Il file scaricato ha una dimensione diversa da quella attesa: riprova."
+            sha256(p) != m.sha256 -> "Il file scaricato non corrisponde all'originale (impronta diversa): riprova."
             else -> null
         }
         val dm = ctx.getSystemService(DownloadManager::class.java)
-        prefs(ctx).edit().remove("download").apply()
+        prefs(ctx).edit().remove(k(m, "download")).apply()
         if (esito != null) {
             if (id >= 0) dm?.remove(id)
             p.delete()
-            prefs(ctx).edit().putString("errore", esito).apply()
+            prefs(ctx).edit().putString(k(m, "errore"), esito).apply()
             return Stato.Errore(esito)
         }
-        val f = file(ctx)
+        val f = file(ctx, m)
         f.delete()
         if (!p.renameTo(f)) {
             p.copyTo(f, overwrite = true)
@@ -189,7 +232,7 @@ object ModelloAsr {
         }
         // via dall'elenco degli scaricamenti: il file al vecchio percorso non c'e' piu', quindi non si cancella nulla
         if (id >= 0) dm?.remove(id)
-        prefs(ctx).edit().putString("verificato", firma(f)).apply()
+        prefs(ctx).edit().putString(k(m, "verificato"), firma(m, f)).apply()
         return Stato.Pronto
     }
 

@@ -217,6 +217,7 @@ fun ImpostazioniScreen(onControlloVoce: () -> Unit) {
 
             Spacer(Modifier.height(6.dp))
             SectionLabel("Voce")
+            Card { SchedaMicrofono() }
             Card {
                 Text("Voce di Misaki", color = Pal.Text, fontSize = 15.sp)
                 Text(

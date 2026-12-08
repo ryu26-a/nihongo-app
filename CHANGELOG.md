@@ -1,5 +1,18 @@
 # Versioni
 
+## 0.2 (08/12/2026 · un solo microfono per italiano e giapponese)
+
+- **Il microfono capisce l'italiano e il giapponese insieme**, anche nella stessa frase, senza scegliere la lingua.
+  Serve il modello del microfono, da scaricare una volta: in Classe c'è la riga «Scarica», oppure dalle Impostazioni →
+  Voce. Ascolta sul telefono con Whisper, anche senza internet; il testo arriva quando hai finito di parlare.
+- Due modelli a scelta nelle Impostazioni: **preciso** (Whisper medium, 823 MB, quello predefinito: capisce molto
+  meglio il giapponese detto con l'accento italiano, ma ogni risposta richiede qualche secondo) e **veloce** (Whisper
+  small, 264 MB).
+- L'audio si registra di fila: tra una pausa e l'altra non si perdono più parole.
+- Quando non è sicuro della lingua (accento forte, lingue mescolate) Misaki riceve anche l'altra lettura e capisce lei
+  dal senso.
+- Senza il modello resta il microfono di Google, una lingua alla volta, come prima.
+
 ## 0.2 (08/12/2026 · lezioni più asciutte, microfono più fluido)
 
 - **Misaki in classe è più sintetica**: un passo per volta in poche righe, niente preamboli; si dilunga solo quando

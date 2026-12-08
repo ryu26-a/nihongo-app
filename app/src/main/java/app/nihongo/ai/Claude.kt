@@ -14,13 +14,18 @@ object Claude {
 
     data class Msg(val role: String, val text: String)
 
-    /** Manda la conversazione e restituisce il testo della risposta. Da chiamare fuori dal thread principale. */
+    /**
+     * Manda la conversazione e restituisce il testo della risposta. Da chiamare fuori dal thread principale.
+     * [cache]: Claude tiene in memoria per qualche minuto il prompt di sistema e la conversazione fin qui, e al turno
+     * dopo li rilegge a un decimo del prezzo (serve per le lezioni lunghe in classe; il prompt deve restare identico).
+     */
     fun send(
         apiKey: String,
         model: String,
         system: String,
         messages: List<Msg>,
         maxTokens: Int = 1024,
+        cache: Boolean = false,
     ): String {
         val conn = URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection
         try {
@@ -33,11 +38,14 @@ object Claude {
             conn.setRequestProperty("anthropic-version", "2023-06-01")
 
             val msgs = JSONArray()
-            messages.forEach { msgs.put(JSONObject().put("role", it.role).put("content", it.text)) }
+            messages.forEachIndexed { i, m ->
+                val content: Any = if (cache && i == messages.lastIndex) bloccoInCache(m.text) else m.text
+                msgs.put(JSONObject().put("role", m.role).put("content", content))
+            }
             val body = JSONObject()
                 .put("model", model)
                 .put("max_tokens", maxTokens)
-                .put("system", system)
+                .put("system", if (cache) bloccoInCache(system) else system)
                 .put("messages", msgs)
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
 
@@ -71,6 +79,11 @@ object Claude {
             conn.disconnect()
         }
     }
+
+    /** Un testo come blocco con il segno "tienilo in cache fin qui". */
+    private fun bloccoInCache(testo: String): JSONArray = JSONArray().put(
+        JSONObject().put("type", "text").put("text", testo).put("cache_control", JSONObject().put("type", "ephemeral"))
+    )
 
     /**
      * Le API vogliono che la conversazione inizi con "user" e alterni i ruoli:

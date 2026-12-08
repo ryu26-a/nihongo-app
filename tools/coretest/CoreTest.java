@@ -6,6 +6,7 @@ import app.nihongo.core.KanjiCount;
 import app.nihongo.core.KanjiData;
 import app.nihongo.core.KanjiQuiz;
 import app.nihongo.core.KanjiSrs;
+import app.nihongo.core.Lezioni;
 import app.nihongo.core.MkvReader;
 import app.nihongo.core.Progress;
 import app.nihongo.core.RapportoAsr;
@@ -209,6 +210,7 @@ public class CoreTest {
         kanji(new File("app/src/main/assets/kanji"));
         sottotitoliDaAudio();
         rapportoAsr();
+        lezioni();
 
         // --- Velocita' su un file grande (facoltativo) ---
         if (args.length > 1) {
@@ -289,6 +291,39 @@ public class CoreTest {
         check(!SottotitoliAudio.stesse(uno, uno.subList(0, 1)), "rigenerati: numero diverso");
         check(!SottotitoliAudio.stesse(new java.util.ArrayList<Cue>(), uno), "rigenerati: prima non c'erano");
         check(!SottotitoliAudio.stesse(null, uno), "rigenerati: null");
+    }
+
+    static void lezioni() {
+        java.util.Set<String> ids = new java.util.HashSet<String>();
+        int ultimaTappa = -1;
+        for (Lezioni.Lezione l : Lezioni.TUTTE) {
+            check(ids.add(l.id), "lezioni: id unico " + l.id);
+            int t = app.nihongo.core.Curriculum.indexOf(l.tappa);
+            check(t >= 0, "lezioni: tappa esistente per " + l.id);
+            check(t >= ultimaTappa, "lezioni: in ordine di tappa " + l.id);
+            ultimaTappa = Math.max(ultimaTappa, t);
+            check(!l.titolo.trim().isEmpty(), "lezioni: titolo " + l.id);
+            check(l.punti.size() >= 3 && l.punti.size() <= 5, "lezioni: 3-5 punti " + l.id);
+            for (String p : l.punti) {
+                check(p.trim().length() > 10, "lezioni: punto non vuoto " + l.id);
+                int aperte = 0;
+                boolean ok = true;
+                for (char c : p.toCharArray()) {
+                    if (c == '（') aperte++;
+                    if (c == '）') { aperte--; if (aperte < 0) ok = false; }
+                }
+                check(ok && aperte == 0, "lezioni: parentesi delle letture chiuse in " + l.id + ": " + p);
+            }
+        }
+        for (app.nihongo.core.Curriculum.Tappa t : app.nihongo.core.Curriculum.TAPPE) {
+            check(!Lezioni.diTappa(t.id).isEmpty(), "lezioni: ogni tappa ha almeno una lezione (" + t.id + ")");
+        }
+        check(Lezioni.TUTTE.size() >= 36, "lezioni: programma completo");
+        eq(Lezioni.byId("presentarsi1").tappa, "presentarsi", "lezioni: byId");
+        eq(Lezioni.indexOf("kana1"), 0, "lezioni: prima lezione");
+        eq(Lezioni.indexOf("non-esiste"), -1, "lezioni: id sconosciuto");
+        check(Lezioni.byId(null) == null, "lezioni: byId null");
+        eq(Lezioni.diTappa("kana").size(), 4, "lezioni: quattro lezioni sui kana");
     }
 
     static void sottotitoliDaAudio() {

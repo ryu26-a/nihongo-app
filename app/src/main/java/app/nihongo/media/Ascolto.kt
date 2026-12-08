@@ -51,12 +51,17 @@ class Ascoltatore(
     /** Le trascrizioni di ogni giro d'ascolto (si riparte a ogni pausa finche' il dito resta giu'). */
     private val pezzi = mutableListOf<List<String>>()
     private var suggerimenti = arrayListOf<String>()
+    /** Lingua dell'ascolto: giapponese (risposte) o italiano (domande in classe). */
+    private var lingua = GIAPPONESE
     private val fermaDopoCoda = Runnable { runCatching { rec?.stopListening() } }
 
     val attivo: Boolean get() = rec != null
 
-    /** Il dito si e' appoggiato. [frasiMisaki]: frasi giapponesi appena dette da Misaki, da suggerire al riconoscitore. */
-    fun inizia(frasiMisaki: List<String> = emptyList()) {
+    /**
+     * Il dito si e' appoggiato. [frasiMisaki]: frasi giapponesi appena dette da Misaki, da suggerire al riconoscitore
+     * (solo quando si ascolta in giapponese). [lingua]: GIAPPONESE o ITALIANO.
+     */
+    fun inizia(frasiMisaki: List<String> = emptyList(), lingua: String = GIAPPONESE) {
         mano.removeCallbacks(fermaDopoCoda)
         chiudi()
         pezzi.clear()
@@ -64,7 +69,12 @@ class Ascoltatore(
         pronto = false
         tenuto = true
         inCorso = true
-        suggerimenti = ArrayList(frasiMisaki.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(12))
+        this.lingua = lingua
+        suggerimenti = if (lingua == GIAPPONESE) {
+            ArrayList(frasiMisaki.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(12))
+        } else {
+            arrayListOf()
+        }
         avvia()
     }
 
@@ -199,7 +209,7 @@ class Ascoltatore(
         }
     }
 
-    private fun intent(): Intent = VoceCheck.intentGiapponese().apply {
+    private fun intent(): Intent = VoceCheck.intentLingua(lingua).apply {
         // Chi impara si ferma a pensare: si chiede di non chiudere l'ascolto alle prime pause (Google puo' ignorarlo:
         // per questo, finche' il dito e' giu', si riparte da soli).
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
@@ -211,6 +221,9 @@ class Ascoltatore(
     }
 
     companion object {
+        const val GIAPPONESE = "ja-JP"
+        const val ITALIANO = "it-IT"
+
         /** Ripartenze massime in un solo ascolto (una ogni pausa lunga). */
         private const val MAX_GIRI = 8
         /** Dopo aver alzato il dito si ascolta ancora un attimo. */

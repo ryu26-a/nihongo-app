@@ -287,6 +287,29 @@ object Quaderno {
         salva(ctx)
     }
 
+    /**
+     * Quello che Misaki ha notato durante una lezione in classe: parole nuove, un errore, la nota di fine lezione.
+     * Non conta per superare le tappe (lo decidono solo gli esercizi della scheda Sensei).
+     */
+    @Synchronized
+    fun daClasse(ctx: Context, nuove: List<ParolaQuaderno>, errore: String?, nota: String?, now: Long = System.currentTimeMillis()) {
+        carica(ctx)
+        if (nuove.isEmpty() && errore == null && nota == null) return
+        nuove.forEach { aggiungiParolaInterno(it) }
+        errore?.let { testo ->
+            val k = chiave(testo)
+            val e = errori[k]
+            if (e != null) {
+                e.volte++
+                e.ultimo = now
+            } else {
+                errori[k] = ErroreRicorrente(testo.take(60), 1, now, attuale)
+            }
+        }
+        nota?.let { diario.add(NotaDiario(now, it.take(200))) }
+        salva(ctx)
+    }
+
     private fun aggiungiParolaInterno(p: ParolaQuaderno) {
         if (parole.any { it.jp == p.jp }) return
         parole.add(p)
@@ -308,6 +331,34 @@ object Quaderno {
     }
 
     private fun data(ms: Long) = SimpleDateFormat("dd/MM", Locale.ITALIAN).format(Date(ms))
+
+    /**
+     * Il riassunto per la professoressa in classe: chi e' Giuseppe a che punto e' del percorso, senza le istruzioni
+     * sugli esercizi della scheda Sensei. Si calcola all'inizio della lezione e resta uguale (prompt in cache).
+     */
+    fun contestoPerClasse(ctx: Context): String {
+        carica(ctx)
+        val tappa = tappaAttuale()
+        val idx = Curriculum.indexOf(tappa.id) + 1
+        val sb = StringBuilder()
+        sb.append("QUADERNO DI GIUSEPPE (lo tiene l'app: e' la verita' sui suoi progressi)\n")
+        sb.append("Negli esercizi della scheda Sensei e' alla tappa $idx di ${Curriculum.TAPPE.size}: \"${tappa.titolo}\".\n")
+        val fatte = Curriculum.TAPPE.filter { tappe[it.id]?.stato == "fatto" }.map { it.titolo }
+        sb.append("Tappe gia' superate: ${if (fatte.isEmpty()) "nessuna" else fatte.joinToString(", ")}.\n")
+        val ricorrenti = errori.values.sortedWith(compareByDescending<ErroreRicorrente> { it.volte }.thenByDescending { it.ultimo }).take(5)
+        if (ricorrenti.isNotEmpty()) {
+            sb.append("I suoi errori ricorrenti: ")
+            sb.append(ricorrenti.joinToString("; ") { "\"${it.testo}\" x${it.volte}" })
+            sb.append(".\n")
+        }
+        val recenti = parole.takeLast(15)
+        if (recenti.isNotEmpty()) {
+            sb.append("Parole che ha incontrato di recente (usale negli esempi quando c'entrano): ")
+            sb.append(recenti.joinToString(", ") { it.jp + (if (it.it.isNotBlank()) " ${it.it}" else "") })
+            sb.append(".\n")
+        }
+        return sb.toString()
+    }
 
     /** Il riassunto che Misaki riceve a ogni turno: e' la sua memoria dei progressi. */
     fun contestoPerMisaki(ctx: Context): String {
@@ -357,6 +408,13 @@ object Quaderno {
         if (daLezioni.isNotEmpty()) {
             sb.append("Parole gia' insegnate da te (riusale): ")
             sb.append(daLezioni.joinToString(", ") { it.jp + (if (it.it.isNotBlank()) " ${it.it}" else "") })
+            sb.append(".\n")
+        }
+        Classe.carica(ctx)
+        val classe = Classe.riassunti(2)
+        if (classe.isNotEmpty()) {
+            sb.append("Ultime lezioni fatte con te in classe (puoi esercitarlo su quelle): ")
+            sb.append(classe.joinToString("; "))
             sb.append(".\n")
         }
         val note = diario.takeLast(3)

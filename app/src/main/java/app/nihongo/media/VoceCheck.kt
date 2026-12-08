@@ -50,9 +50,12 @@ object VoceCheck {
         null
     }
 
-    fun intentGiapponese(): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+    fun intentGiapponese(): Intent = intentLingua("ja-JP")
+
+    /** Riconoscimento nella lingua chiesta ("ja-JP", "it-IT"), con piu' trascrizioni possibili. */
+    fun intentLingua(lingua: String): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, lingua)
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
     }

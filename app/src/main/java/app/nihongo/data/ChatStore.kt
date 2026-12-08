@@ -16,12 +16,27 @@ data class ChatMsg(
     val time: Long = System.currentTimeMillis(),
 )
 
-/** La conversazione salvata sul telefono, in un file JSON privato dell'app. */
+/**
+ * La conversazione salvata sul telefono, in un file JSON privato dell'app: quella della scheda Sensei
+ * (chat_misaki.json) e, con un nome, quelle delle lezioni in classe (classe/<id>.json).
+ */
 object ChatStore {
     private fun file(ctx: Context) = File(ctx.filesDir, "chat_misaki.json")
+    private fun file(ctx: Context, nome: String) = File(ctx.filesDir, "$nome.json")
 
-    fun load(ctx: Context): List<ChatMsg> {
-        val f = file(ctx)
+    fun load(ctx: Context): List<ChatMsg> = leggi(file(ctx))
+    fun save(ctx: Context, msgs: List<ChatMsg>) = scrivi(file(ctx), msgs)
+    fun clear(ctx: Context) {
+        file(ctx).delete()
+    }
+
+    fun load(ctx: Context, nome: String): List<ChatMsg> = leggi(file(ctx, nome))
+    fun save(ctx: Context, nome: String, msgs: List<ChatMsg>) = scrivi(file(ctx, nome), msgs)
+    fun clear(ctx: Context, nome: String) {
+        file(ctx, nome).delete()
+    }
+
+    private fun leggi(f: File): List<ChatMsg> {
         if (!f.exists()) return emptyList()
         return try {
             val arr = JSONArray(f.readText(Charsets.UTF_8))
@@ -39,7 +54,7 @@ object ChatStore {
         }
     }
 
-    fun save(ctx: Context, msgs: List<ChatMsg>) {
+    private fun scrivi(f: File, msgs: List<ChatMsg>) {
         val arr = JSONArray()
         msgs.forEach {
             arr.put(
@@ -50,7 +65,7 @@ object ChatStore {
                     .put("time", it.time)
             )
         }
-        val f = file(ctx)
+        f.parentFile?.mkdirs()
         val tmp = File(f.parentFile, f.name + ".tmp")
         tmp.writeText(arr.toString(), Charsets.UTF_8)
         if (!tmp.renameTo(f)) {
@@ -59,7 +74,4 @@ object ChatStore {
         }
     }
 
-    fun clear(ctx: Context) {
-        file(ctx).delete()
-    }
 }

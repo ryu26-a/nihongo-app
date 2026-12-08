@@ -42,6 +42,10 @@ object Settings {
     fun modoVoce(ctx: Context) = prefs(ctx).getBoolean("modo_voce", false)
     fun setModoVoce(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("modo_voce", v).apply()
 
+    /** In classe Misaki legge da sola le sue risposte (italiano e giapponese, ciascuno con la sua voce). */
+    fun classeVoce(ctx: Context) = prefs(ctx).getBoolean("classe_voce", true)
+    fun setClasseVoce(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("classe_voce", v).apply()
+
     // --- Voce di Misaki (scelta nel Controllo voce; null = non ancora scelta) ---
     fun misakiMotore(ctx: Context): String? = prefs(ctx).getString("misaki_motore", null)
     fun misakiVoceNome(ctx: Context): String? = prefs(ctx).getString("misaki_voce", null)

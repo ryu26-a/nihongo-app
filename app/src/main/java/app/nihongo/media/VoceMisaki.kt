@@ -26,17 +26,33 @@ object VoceMisaki {
     private val main = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     private var pronto = false
-    private var inAttesa: Pair<String, String>? = null
+    /** Quello da leggere appena il motore e' pronto. */
+    private var inAttesa: ((TextToSpeech) -> Unit)? = null
 
     /** Legge il testo con la voce di Misaki. Se il motore non e' ancora aperto lo apre e legge appena pronto. */
     fun parla(ctx: Context, id: String, testo: String) {
         if (testo.isBlank()) return
+        esegui(ctx, id) { t -> dici(t, id, testo) }
+    }
+
+    /**
+     * Legge una risposta della professoressa in classe: pezzi in italiano ("it", con una voce italiana a velocita'
+     * normale) e in giapponese ("ja", con la voce di Misaki), uno dopo l'altro. Se il telefono non ha la voce
+     * italiana, legge solo il giapponese.
+     */
+    fun parlaParti(ctx: Context, id: String, parti: List<Pair<String, String>>) {
+        if (parti.none { it.second.isNotBlank() }) return
+        val app = ctx.applicationContext
+        esegui(ctx, id) { t -> diciParti(app, t, id, parti) }
+    }
+
+    private fun esegui(ctx: Context, id: String, azione: (TextToSpeech) -> Unit) {
         val t = tts
         if (t != null && pronto) {
-            dici(t, id, testo)
+            azione(t)
             return
         }
-        inAttesa = id to testo
+        inAttesa = azione
         inCorso.value = id
         if (t == null) apri(ctx.applicationContext)
     }
@@ -69,7 +85,7 @@ object VoceMisaki {
                     applicaVoce(app, t)
                     val attesa = inAttesa
                     inAttesa = null
-                    if (attesa != null) dici(t, attesa.first, attesa.second)
+                    attesa?.invoke(t)
                 } else {
                     inAttesa = null
                     inCorso.value = null
@@ -96,6 +112,34 @@ object VoceMisaki {
         val voce = nome?.let { n -> runCatching { t.voices?.firstOrNull { it.name == n } }.getOrNull() }
         runCatching { if (voce != null) t.voice = voce else t.language = Locale.JAPAN }
         runCatching { t.setSpeechRate(VELOCITA) }
+    }
+
+    private fun diciParti(app: Context, t: TextToSpeech, id: String, parti: List<Pair<String, String>>) {
+        val italiano = runCatching { t.isLanguageAvailable(Locale.ITALY) >= TextToSpeech.LANG_AVAILABLE }.getOrDefault(false)
+        val daDire = parti.filter { it.second.isNotBlank() && (it.first == "ja" || italiano) }
+        if (daDire.isEmpty()) {
+            inCorso.value = null
+            return
+        }
+        inCorso.value = id
+        // voce e velocita' viaggiano con ogni richiesta: si cambiano prima di ogni pezzo e alla fine si torna a Misaki
+        var riuscite = 0
+        daDire.forEachIndexed { k, (lingua, testo) ->
+            runCatching {
+                if (lingua == "it") {
+                    t.language = Locale.ITALY
+                    t.setSpeechRate(1.0f)
+                } else {
+                    applicaVoce(app, t)
+                }
+            }
+            val u = if (k == daDire.lastIndex) id else "$id~$k"
+            val modo = if (k == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val esito = runCatching { t.speak(testo, modo, null, u) }.getOrDefault(TextToSpeech.ERROR)
+            if (esito == TextToSpeech.SUCCESS) riuscite++
+        }
+        runCatching { applicaVoce(app, t) }
+        if (riuscite == 0) inCorso.value = null
     }
 
     private fun dici(t: TextToSpeech, id: String, testo: String) {

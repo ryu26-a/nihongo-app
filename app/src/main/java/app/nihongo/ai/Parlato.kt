@@ -96,6 +96,124 @@ object Parlato {
             null
         }
 
+    // --- Lezioni in classe (Professoressa) ---
+
+    /** Un pezzo di una risposta in classe: righe normali oppure le righe scritte alla lavagna. */
+    data class Blocco(val lavagna: Boolean, val righe: List<String>)
+
+    private fun marcatoreLavagna(riga: String): Int {
+        val t = riga.trim().uppercase()
+        return when (t) {
+            Professoressa.LAVAGNA -> 1
+            Professoressa.FINE_LAVAGNA -> -1
+            else -> 0
+        }
+    }
+
+    /**
+     * Divide una risposta di Misaki in classe in blocchi: righe normali e lavagna (tra [LAVAGNA] e [/LAVAGNA]; se la
+     * chiusura manca, la lavagna arriva fino in fondo). Spariscono le righe vuote e la riga REGISTRO.
+     */
+    fun blocchi(messaggio: String): List<Blocco> {
+        val out = ArrayList<Blocco>()
+        var lavagna = false
+        val righe = ArrayList<String>()
+        fun chiudi() {
+            if (righe.isNotEmpty()) out.add(Blocco(lavagna, righe.toList()))
+            righe.clear()
+        }
+        for (raw in messaggio.lines()) {
+            val riga = raw.trimEnd()
+            if (riga.isBlank() || riga.trimStart().startsWith(Misaki.REGISTRO_PREFIX)) continue
+            when (marcatoreLavagna(riga)) {
+                1 -> { chiudi(); lavagna = true }
+                -1 -> { chiudi(); lavagna = false }
+                else -> righe.add(riga.trim())
+            }
+        }
+        chiudi()
+        return out
+    }
+
+    private const val KANJI = "\\u3400-\\u9FFF\\uF900-\\uFAFF々〆ヶ"
+    private const val HIRAGANA = "\\u3041-\\u309F"
+
+    /** Parola con kanji, eventuale coda in hiragana e lettura tra parentesi: 日本（にほん）, 見せて（みせて）. */
+    private val RUBY = Regex("([$KANJI]+)([$HIRAGANA]{0,4})[（(]([$HIRAGANA\\u30A0-\\u30FFー]+)[）)]")
+
+    /**
+     * Una riga giapponese in pezzi (testo, furigana): le letture tra parentesi vanno sopra i kanji, la coda in
+     * hiragana resta sotto senza furigana. 行（い）きます → [行/い, きます]; 見せて（みせて） → [見/み, せて].
+     */
+    fun rubyPezzi(riga: String): List<Pair<String, String?>> {
+        val out = ArrayList<Pair<String, String?>>()
+        var i = 0
+        for (m in RUBY.findAll(riga)) {
+            if (m.range.first > i) out.add(riga.substring(i, m.range.first) to null)
+            val kanji = m.groupValues[1]
+            val coda = m.groupValues[2]
+            val lettura = m.groupValues[3]
+            when {
+                coda.isEmpty() -> out.add(kanji to lettura)
+                lettura.endsWith(coda) && lettura.length > coda.length -> {
+                    out.add(kanji to lettura.dropLast(coda.length))
+                    out.add(coda to null)
+                }
+                else -> out.add((kanji + coda) to lettura)
+            }
+            i = m.range.last + 1
+        }
+        if (i < riga.length) out.add(riga.substring(i) to null)
+        return out
+    }
+
+    /** Romaji o note latine tra parentesi subito dopo il giapponese: こんにちは (konnichiwa). Non si leggono. */
+    private val ROMAJI_DOPO = Regex("(?<=[\\u3040-\\u30FF$KANJI。、！？」])\\s*[（(][A-Za-zÀ-ÿĀ-ž' .,-]+[）)]")
+
+    /**
+     * Quello che la voce legge di una risposta in classe, in pezzi con la lingua: "it" (voce italiana) o "ja" (voce di
+     * Misaki). Si leggono anche le traduzioni e le correzioni, come farebbe la professoressa; dentro una riga italiana
+     * le parole giapponesi passano alla voce giapponese. Spariscono letture, romaji, marcatori della lavagna e REGISTRO.
+     */
+    fun partiDaLeggere(messaggio: String): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        fun aggiungi(lingua: String, testo: String) {
+            val t = testo.replace(MARCATORI, "").replace(SPAZI, " ").trim()
+            if (t.isEmpty()) return
+            if (lingua == "ja" && !JapaneseText.hasJapanese(t)) return
+            if (lingua == "it" && t.none { it.isLetterOrDigit() }) return
+            if (out.isNotEmpty() && out.last().first == lingua) {
+                out[out.lastIndex] = lingua to (out.last().second + (if (lingua == "ja") "\n" else " ") + t)
+            } else {
+                out.add(lingua to t)
+            }
+        }
+        for (raw in messaggio.lines()) {
+            var riga = raw.trim()
+            if (riga.isEmpty() || riga.startsWith(Misaki.REGISTRO_PREFIX) || marcatoreLavagna(riga) != 0) continue
+            riga = riga.removePrefix(Misaki.TRANSLATION_PREFIX).removePrefix(Misaki.NOTE_PREFIX).trim()
+            riga = riga.replace(ELENCO, "").replace(LETTURA, "").replace(ROMAJI_DOPO, "")
+            // pezzi per alfabeto: giapponese contro latino; cifre, spazi e punteggiatura restano col pezzo in corso
+            val pezzo = StringBuilder()
+            var lingua: String? = null
+            for (c in riga) {
+                val l = when {
+                    JapaneseText.isKana(c) || JapaneseText.isKanji(c) -> "ja"
+                    c.isLetter() -> "it"
+                    else -> null
+                }
+                if (l != null && lingua != null && l != lingua) {
+                    aggiungi(lingua, pezzo.toString())
+                    pezzo.setLength(0)
+                }
+                if (l != null) lingua = l
+                pezzo.append(c)
+            }
+            lingua?.let { aggiungi(it, pezzo.toString()) }
+        }
+        return out
+    }
+
     private val NOME_GOOGLE = Regex("^[a-z]{2,3}-[a-z]{2}-x-([a-z0-9]+)-(local|network)$", RegexOption.IGNORE_CASE)
 
     /** Nome leggibile di una voce: ja-jp-x-htm-local -> "Voce HTM", ja-JP-language -> "Predefinita". */

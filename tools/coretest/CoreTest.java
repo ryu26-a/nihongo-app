@@ -8,9 +8,12 @@ import app.nihongo.core.KanjiQuiz;
 import app.nihongo.core.KanjiSrs;
 import app.nihongo.core.MkvReader;
 import app.nihongo.core.Progress;
+import app.nihongo.core.Ricampionatore;
 import app.nihongo.core.Romaji;
+import app.nihongo.core.SottotitoliAudio;
 import app.nihongo.core.SubtitleParser;
 import app.nihongo.core.SubtitlePick;
+import app.nihongo.core.TagliAudio;
 import app.nihongo.core.TextDecoder;
 
 import java.io.ByteArrayOutputStream;
@@ -203,6 +206,7 @@ public class CoreTest {
         check(!st.passed, "Progressi: la finestra scorre (solo le ultime 5)");
 
         kanji(new File("app/src/main/assets/kanji"));
+        sottotitoliDaAudio();
 
         // --- Velocita' su un file grande (facoltativo) ---
         if (args.length > 1) {
@@ -219,6 +223,157 @@ public class CoreTest {
 
         System.out.println("Test superati: " + passes + ", falliti: " + fails);
         if (fails > 0) System.exit(1);
+    }
+
+    // ---------- sottotitoli dall'audio: post-processing, ricampionamento, tagli ----------
+
+    static SottotitoliAudio.Segmento seg(long a, long b, String t) {
+        return new SottotitoliAudio.Segmento(a, b, 0.9f, t);
+    }
+
+    static SottotitoliAudio.Voce voce(long a, long b) {
+        return new SottotitoliAudio.Voce(a, b);
+    }
+
+    static void sottotitoliDaAudio() {
+        // pulizia del testo
+        eq(SottotitoliAudio.pulisci("  、今日は  いい天気だね。 "), "今日は いい天気だね。", "ASR: spazi e punteggiatura in testa");
+        eq(SottotitoliAudio.pulisci("��おはよう"), "おはよう", "ASR: caratteri rotti tolti");
+        eq(SottotitoliAudio.pulisci("…！？"), "", "ASR: solo punteggiatura = niente");
+        eq(SottotitoliAudio.pulisci(null), "", "ASR: null");
+        eq(SottotitoliAudio.senzaRipetizioni("ありがとうありがとうありがとうありがとうありがとう"), "ありがとうありがとう",
+            "ASR: giro di ripetizioni ridotto a due");
+        eq(SottotitoliAudio.senzaRipetizioni("あああああああ！"), "ああ！", "ASR: ripetizione di un carattere");
+        eq(SottotitoliAudio.senzaRipetizioni("はいはい、わかった"), "はいはい、わかった", "ASR: due ripetizioni restano");
+        check(SottotitoliAudio.inventata("ご視聴ありがとうございました。"), "ASR: frase inventata classica");
+        check(SottotitoliAudio.inventata("字幕作成: 誰か"), "ASR: crediti dei sottotitoli");
+        check(!SottotitoliAudio.inventata("ありがとうございました。"), "ASR: ringraziamento vero resta");
+
+        // lettura delle righe del trascrittore
+        SottotitoliAudio.Risultato r = SottotitoliAudio.leggi(
+            "# audio_s=10.0 passate=1\nS\t1000\t2500\t0.912\tおはよう。\nV\t1100\t2300\nS\trotto\nV\t3000\t3500\n");
+        eq(r.segmenti.size(), 1, "ASR leggi: un segmento");
+        eq(r.voci.size(), 2, "ASR leggi: due tratti di parlato");
+        eq(r.segmenti.get(0).testo, "おはよう。", "ASR leggi: testo");
+        eq(r.misure, "audio_s=10.0 passate=1", "ASR leggi: misure");
+
+        // tempi agganciati al parlato: il modello sbaglia di qualche centinaio di ms, il VAD no
+        List<SottotitoliAudio.Segmento> segs = new ArrayList<SottotitoliAudio.Segmento>();
+        segs.add(seg(800, 3600, "おはよう。"));
+        segs.add(seg(3600, 7400, "今日は早いね。"));
+        segs.add(seg(20000, 22000, "ご視聴ありがとうございました"));
+        segs.add(seg(30000, 31000, "誰もいない"));    // nessun parlato li': inventato
+        List<SottotitoliAudio.Voce> voci = new ArrayList<SottotitoliAudio.Voce>();
+        voci.add(voce(1200, 3000));
+        voci.add(voce(4000, 6800));
+        List<Cue> c = SottotitoliAudio.costruisci(segs, voci, 0);
+        eq(c.size(), 2, "ASR: frasi inventate e testo nel silenzio tolti");
+        eq(c.get(0).text, "おはよう。", "ASR: prima battuta");
+        eq(c.get(0).start, 1200 - 120L, "ASR: inizio agganciato alla voce (meno l'anticipo)");
+        eq(c.get(0).end, 3000 + 300L, "ASR: fine agganciata alla voce (piu' la coda)");
+        eq(c.get(1).start, 4000 - 120L, "ASR: seconda battuta agganciata");
+        // spostamento del pezzo
+        List<Cue> sp = SottotitoliAudio.costruisci(segs, voci, 60000);
+        eq(sp.get(0).start, 61080L, "ASR: spostamento del pezzo");
+
+        // battuta lunga spezzata alle fini di frase, tempi dentro il parlato
+        segs.clear();
+        voci.clear();
+        segs.add(seg(0, 12000, "今日は朝から雨が降っていて、駅まで歩くのが大変だった。でも電車は空いていたから、座って本を読めたよ。"));
+        voci.add(voce(200, 5600));
+        voci.add(voce(6200, 11800));
+        c = SottotitoliAudio.costruisci(segs, voci, 0);
+        check(c.size() >= 2, "ASR: battuta lunga spezzata (" + c.size() + ")");
+        check(c.get(0).text.endsWith("。"), "ASR: taglio a fine frase (" + c.get(0).text + ")");
+        boolean ordinate = true;
+        for (int i = 1; i < c.size(); i++) if (c.get(i).start < c.get(i - 1).end) ordinate = false;
+        check(ordinate, "ASR: battute spezzate senza sovrapposizioni");
+        check(Math.abs(c.get(0).end - 300 - 5600) <= 700, "ASR: il taglio cade nella pausa del parlato (" + c.get(0).end + ")");
+
+        // niente sovrapposizioni e durata minima leggibile
+        segs.clear();
+        voci.clear();
+        segs.add(seg(1000, 1200, "えっ"));
+        segs.add(seg(1300, 2500, "本当に？"));
+        c = SottotitoliAudio.costruisci(segs, voci, 0);
+        eq(c.size(), 2, "ASR: due battute vicine");
+        check(c.get(0).end <= c.get(1).start, "ASR: la prima finisce prima della seconda");
+        check(c.get(0).end - c.get(0).start >= 300, "ASR: durata minima");
+        // stesso testo ripetuto al bordo di due finestre: una battuta sola
+        segs.clear();
+        segs.add(seg(1000, 2000, "行こう！"));
+        segs.add(seg(2100, 2600, "行こう！"));
+        c = SottotitoliAudio.costruisci(segs, voci, 0);
+        eq(c.size(), 1, "ASR: doppione unito");
+
+        // pezzi d'episodio uniti: in ordine, senza sovrapposizioni al bordo
+        List<List<Cue>> pezzi = new ArrayList<List<Cue>>();
+        pezzi.add(Arrays.asList(new Cue(1000, 2000, "a"), new Cue(239000, 240300, "b")));
+        pezzi.add(Arrays.asList(new Cue(240100, 242000, "c")));
+        List<Cue> uniti = SottotitoliAudio.unisciPezzi(pezzi);
+        eq(uniti.size(), 3, "ASR pezzi: tre battute");
+        eq(uniti.get(1).end, 240060L, "ASR pezzi: la battuta al bordo finisce prima della successiva");
+        eq(uniti.get(2).text, "c", "ASR pezzi: ordine");
+
+        // ricampionamento 48 kHz -> 16 kHz: un la a 440 Hz resta 440 Hz, un 10 kHz sparisce (niente aliasing)
+        eq(ricampiona(48000, 16000, 440, 48000).length, 16000, "Ricampionatore: 1 s a 48 kHz = 16000 campioni");
+        float[] la = ricampiona(48000, 16000, 440, 48000);
+        check(Math.abs(attraversamenti(la, 2000, 14000) / 2.0 / 0.75 - 440) < 3, "Ricampionatore: frequenza conservata");
+        check(Math.abs(picco(la, 2000, 14000) - 0.5) < 0.02, "Ricampionatore: ampiezza conservata (" + picco(la, 2000, 14000) + ")");
+        float[] alto = ricampiona(48000, 16000, 10000, 48000);
+        check(picco(alto, 2000, 14000) < 0.005, "Ricampionatore: 10 kHz filtrato (" + picco(alto, 2000, 14000) + ")");
+        float[] cd = ricampiona(44100, 16000, 1000, 44100 * 2);
+        check(Math.abs(cd.length - 32000) <= 1, "Ricampionatore: 44.1 kHz -> 16 kHz, lunghezza (" + cd.length + ")");
+        check(Math.abs(attraversamenti(cd, 4000, 28000) / 2.0 / 1.5 - 1000) < 5, "Ricampionatore: 44.1 kHz frequenza conservata");
+        eq(ricampiona(16000, 16000, 440, 16000).length, 16000, "Ricampionatore: stessa frequenza");
+        check(Math.abs(attraversamenti(ricampiona(8000, 16000, 440, 8000), 2000, 14000) / 2.0 / 0.75 - 440) < 3,
+            "Ricampionatore: 8 kHz -> 16 kHz");
+
+        // tagli nei silenzi
+        float[] en = new float[3600];
+        Arrays.fill(en, 0.3f);
+        for (int i = 1180; i < 1190; i++) en[i] = 0.001f;   // pausa vicino al taglio ideale (1200)
+        for (int i = 2450; i < 2460; i++) en[i] = 0.001f;   // pausa vicino al secondo (2400)
+        int[] t = TagliAudio.tagli(en, 1200, 200, 5);
+        eq(t.length, 2, "Tagli: due tagli in 3600 finestre");
+        check(t.length == 2 && t[0] >= 1180 && t[0] < 1190, "Tagli: il primo nella pausa (" + (t.length > 0 ? t[0] : -1) + ")");
+        check(t.length == 2 && t[1] >= 2450 && t[1] < 2460, "Tagli: il secondo nella pausa (" + (t.length > 1 ? t[1] : -1) + ")");
+        eq(TagliAudio.tagli(Arrays.copyOf(en, 2000), 1200, 200, 5).length, 1, "Tagli: 2000 finestre, un taglio");
+        eq(TagliAudio.tagli(Arrays.copyOf(en, 1700), 1200, 200, 5).length, 0, "Tagli: un ultimo pezzo corto non si fa");
+        int[] t2 = TagliAudio.tagli(new float[100], 1200, 200, 5);
+        eq(t2.length, 0, "Tagli: audio corto, nessun taglio");
+    }
+
+    /** Un seno di [hz] lungo n campioni a [da] Hz, ricampionato a [a] Hz passando blocchi di 1000 campioni. */
+    static float[] ricampiona(int da, int a, double hz, int n) {
+        Ricampionatore r = new Ricampionatore(da, a);
+        float[] in = new float[n];
+        for (int i = 0; i < n; i++) in[i] = (float) (0.5 * Math.sin(2 * Math.PI * hz * i / da));
+        float[] out = new float[r.massimoUscita(n) + r.massimoUscita(0)];
+        float[] blocco = new float[r.massimoUscita(1000)];
+        int k = 0;
+        for (int i = 0; i < n; i += 1000) {
+            int m = r.aggiungi(in, i, Math.min(1000, n - i), blocco);
+            System.arraycopy(blocco, 0, out, k, m);
+            k += m;
+        }
+        float[] coda = new float[r.massimoUscita(0)];
+        int m = r.fine(coda);
+        System.arraycopy(coda, 0, out, k, m);
+        k += m;
+        return Arrays.copyOf(out, k);
+    }
+
+    static int attraversamenti(float[] x, int da, int a) {
+        int n = 0;
+        for (int i = da + 1; i < a; i++) if ((x[i - 1] < 0) != (x[i] < 0)) n++;
+        return n;
+    }
+
+    static double picco(float[] x, int da, int a) {
+        double m = 0;
+        for (int i = da; i < a; i++) m = Math.max(m, Math.abs(x[i]));
+        return m;
     }
 
     // ---------- kanji: dati, ripasso dilazionato, domande, frequenze, romaji ----------

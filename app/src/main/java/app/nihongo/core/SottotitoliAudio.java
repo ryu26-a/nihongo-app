@@ -38,6 +38,37 @@ public final class SottotitoliAudio {
         }
     }
 
+    /** Quello che restituisce il trascrittore nativo (o il banco di prova), letto dalle sue righe di testo. */
+    public static final class Risultato {
+        public final List<Segmento> segmenti = new ArrayList<Segmento>();
+        public final List<Voce> voci = new ArrayList<Voce>();
+        /** La riga "#" con le misure (durata, tempi, passate), per i registri. */
+        public String misure = "";
+    }
+
+    /** Legge le righe "S", "V" e "#" scritte da asr_core.cpp (in_tsv). Le righe rovinate si saltano. */
+    public static Risultato leggi(String tsv) {
+        Risultato r = new Risultato();
+        if (tsv == null) return r;
+        for (String riga : tsv.split("\n")) {
+            if (riga.startsWith("#")) {
+                r.misure = riga.substring(1).trim();
+                continue;
+            }
+            String[] c = riga.split("\t", -1);
+            try {
+                if (c[0].equals("S") && c.length >= 5) {
+                    r.segmenti.add(new Segmento(Long.parseLong(c[1]), Long.parseLong(c[2]), Float.parseFloat(c[3]), c[4]));
+                } else if (c[0].equals("V") && c.length >= 3) {
+                    r.voci.add(new Voce(Long.parseLong(c[1]), Long.parseLong(c[2])));
+                }
+            } catch (NumberFormatException e) {
+                // riga rovinata: si salta
+            }
+        }
+        return r;
+    }
+
     /** Oltre questi caratteri (o millisecondi) una battuta si spezza alle pause della frase. */
     static final int MAX_CARATTERI = 38;
     static final long MAX_DURATA = 7000;
@@ -108,6 +139,26 @@ public final class SottotitoliAudio {
         return rifinisci(grezze, spostamentoMs);
     }
 
+    /**
+     * Le battute dei pezzi d'episodio trascritti uno alla volta, in fila: in ordine e senza che una battuta
+     * alla fine di un pezzo copra la prima del pezzo dopo.
+     */
+    public static List<Cue> unisciPezzi(List<List<Cue>> pezzi) {
+        List<Cue> tutte = new ArrayList<Cue>();
+        for (List<Cue> p : pezzi) tutte.addAll(p);
+        Collections.sort(tutte);
+        List<Cue> out = new ArrayList<Cue>();
+        for (int i = 0; i < tutte.size(); i++) {
+            Cue c = tutte.get(i);
+            if (i + 1 < tutte.size()) {
+                long dopo = tutte.get(i + 1).start;
+                if (c.end > dopo - 40) c = c.withEnd(Math.max(Math.min(c.end, c.start + 300), dopo - 40));
+            }
+            out.add(c);
+        }
+        return out;
+    }
+
     /** Il pezzo tocca almeno un po' di parlato? */
     private static boolean tocca(Segmento s, List<Voce> vs) {
         for (Voce v : vs) if (Math.min(s.t1, v.t1) > Math.max(s.t0, v.t0)) return true;
@@ -135,7 +186,8 @@ public final class SottotitoliAudio {
         int fatto = 0;
         for (int k = 0; k < parti.size(); k++) {
             fatto += peso(parti.get(k));
-            long fine = k == parti.size() - 1 ? b : agganciaAllaPausa(tempoNelParlato(tratti, parlato * fatto / totale), tratti);
+            long fine = k == parti.size() - 1 ? b
+                : agganciaAllaPausa(tempoNelParlato(tratti, parlato * fatto / totale), tratti, inizio, b);
             if (fine <= inizio) fine = inizio + 1;
             out.add(new Cue(inizio, Math.min(fine, b), parti.get(k)));
             inizio = Math.min(fine, b);
@@ -167,13 +219,18 @@ public final class SottotitoliAudio {
         return tratti.get(tratti.size() - 1).t1;
     }
 
-    /** Se c'e' una pausa del parlato vicina (entro 700 ms), il taglio va li'. */
-    private static long agganciaAllaPausa(long t, List<Voce> tratti) {
-        long migliore = t, dist = 701;
+    /**
+     * Se fra [da] e [a] c'e' una pausa del parlato abbastanza vicina alla stima (entro 1,5 s, o un quarto
+     * della battuta se e' lunga), il taglio va li': la stima a proporzione dei caratteri e' solo indicativa.
+     */
+    private static long agganciaAllaPausa(long t, List<Voce> tratti, long da, long a) {
+        long raggio = Math.max(1500, (a - da) / 4);
+        long migliore = t, dist = Long.MAX_VALUE;
         for (int i = 0; i + 1 < tratti.size(); i++) {
             long fine = tratti.get(i).t1;
+            if (fine <= da || fine >= a) continue;
             long d = Math.abs(fine - t);
-            if (d < dist) {
+            if (d <= raggio && d < dist) {
                 dist = d;
                 migliore = fine;
             }

@@ -48,6 +48,10 @@ struct Esito {
     std::string errore;
 };
 
+// Il risultato in righe di testo (una per segmento "S", una per tratto di parlato "V", misure in "#"):
+// la stessa forma la legge SottotitoliAudio.leggi() in Java, nell'app e nel banco di prova.
+std::string in_tsv(const Esito & e, double durata_s);
+
 class Trascrittore {
 public:
     Trascrittore() = default;

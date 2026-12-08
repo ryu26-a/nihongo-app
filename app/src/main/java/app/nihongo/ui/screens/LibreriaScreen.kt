@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -61,6 +62,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.nihongo.asr.TrascrizioneService
+import app.nihongo.asr.durataBreve
 import app.nihongo.data.Episodio
 import app.nihongo.data.Libreria
 import app.nihongo.media.Importer
@@ -157,6 +160,7 @@ class LibreriaViewModel(app: Application) : AndroidViewModel(app) {
             // permesso gia' perso: niente da fare
         }
         Libreria.togli(ctx, ep.id)
+        TrascrizioneService.dimentica(ctx, ep.id)
         episodi.removeAll { it.id == ep.id }
     }
 }
@@ -172,13 +176,21 @@ fun durata(ms: Long): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibreriaScreen(onPlay: (String) -> Unit, onInterroga: (Episodio) -> Unit) {
+fun LibreriaScreen(onPlay: (String) -> Unit, onInterroga: (Episodio) -> Unit, onImpostazioni: () -> Unit) {
     val vm: LibreriaViewModel = viewModel()
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf<Episodio?>(null) }
     var subTipo by remember { mutableStateOf("ja") }
     var subPer by remember { mutableStateOf<Episodio?>(null) }
     var conferma by remember { mutableStateOf<Episodio?>(null) }
+    // quando finisce una trascrizione, la libreria si rilegge (il servizio ha aggiornato l'episodio)
+    val lavoro = TrascrizioneService.stato.value
+    LaunchedEffect(lavoro?.fase) {
+        if (lavoro != null && !lavoro.inCorso) {
+            vm.ricarica()
+            menu = menu?.let { m -> vm.episodi.firstOrNull { it.id == m.id } }
+        }
+    }
 
     val sceltaVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.aggiungi(uri)
@@ -233,7 +245,8 @@ fun LibreriaScreen(onPlay: (String) -> Unit, onInterroga: (Episodio) -> Unit) {
                 )
                 Text(
                     "Se dentro il .mkv ci sono i sottotitoli giapponesi, l'app li trova da sola (e anche quelli italiani o " +
-                        "inglesi, come traduzione). Altrimenti potrai scegliere un file .srt, .ass o .vtt a parte.",
+                        "inglesi, come traduzione). Altrimenti potrai scegliere un file .srt, .ass o .vtt a parte, " +
+                        "oppure farli scrivere dall'app ascoltando l'audio.",
                     color = Pal.Muted, fontSize = 14.sp, lineHeight = 20.sp,
                 )
                 Button(onClick = apriVideo, colors = ButtonDefaults.buttonColors(containerColor = Pal.Accent, contentColor = Pal.Bg)) {
@@ -249,6 +262,7 @@ fun LibreriaScreen(onPlay: (String) -> Unit, onInterroga: (Episodio) -> Unit) {
                     EpisodioCard(
                         ep = ep,
                         avanzamento = vm.analisi[ep.id],
+                        lavoro = lavoro?.takeIf { it.episodioId == ep.id && it.inCorso },
                         onClick = {
                             when (ep.stato) {
                                 "pronto" -> onPlay(ep.id)
@@ -324,11 +338,8 @@ fun LibreriaScreen(onPlay: (String) -> Unit, onInterroga: (Episodio) -> Unit) {
                     sceltaSub.launch(arrayOf("*/*"))
                 }
                 if (ep.traduzione.isNotBlank()) AzioneSheet("Togli la traduzione") { vm.togliTraduzione(ep); menu = null }
+                SezioneSottotitoliAudio(ep, onApriImpostazioni = { menu = null; onImpostazioni() })
                 AzioneSheet("Rileggi il file") { vm.analizza(ep); menu = null }
-                Text(
-                    "Generare i sottotitoli dall'audio: in arrivo in una prossima versione.",
-                    color = Pal.Faint, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp),
-                )
                 AzioneSheet("Togli dalla libreria", colore = Pal.Red) { conferma = ep; menu = null }
             }
         }
@@ -369,7 +380,13 @@ private fun AzioneSheet(testo: String, colore: androidx.compose.ui.graphics.Colo
 }
 
 @Composable
-private fun EpisodioCard(ep: Episodio, avanzamento: Float?, onClick: () -> Unit, onMenu: () -> Unit) {
+private fun EpisodioCard(
+    ep: Episodio,
+    avanzamento: Float?,
+    lavoro: TrascrizioneService.Stato?,
+    onClick: () -> Unit,
+    onMenu: () -> Unit,
+) {
     val ctx = LocalContext.current
     val copertina = remember(ep.id, ep.stato) {
         val f = Libreria.thumb(ctx, ep.id)
@@ -401,8 +418,21 @@ private fun EpisodioCard(ep: Episodio, avanzamento: Float?, onClick: () -> Unit,
             Column(Modifier.weight(1f)) {
                 Text(ep.titolo, color = Pal.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(3.dp))
-                when (ep.stato) {
-                    "analisi" -> {
+                when {
+                    lavoro != null -> {
+                        Text(
+                            "Sottotitoli dall'audio… ${(lavoro.progresso * 100).toInt()}%" +
+                                (if (lavoro.restanteMs > 0) " · ancora circa ${durataBreve(lavoro.restanteMs)}" else ""),
+                            color = Pal.Muted, fontSize = 13.sp,
+                        )
+                        LinearProgressIndicator(
+                            progress = { lavoro.progresso },
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, end = 14.dp),
+                            color = Pal.Accent,
+                            trackColor = Pal.Surface2,
+                        )
+                    }
+                    ep.stato == "analisi" -> {
                         Text("Leggo il file… ${((avanzamento ?: 0f) * 100).toInt()}%", color = Pal.Muted, fontSize = 13.sp)
                         LinearProgressIndicator(
                             progress = { avanzamento ?: 0f },
@@ -411,12 +441,14 @@ private fun EpisodioCard(ep: Episodio, avanzamento: Float?, onClick: () -> Unit,
                             trackColor = Pal.Surface2,
                         )
                     }
-                    "pronto" -> Text(
-                        "${durata(ep.durataMs)} · sottotitoli giapponesi: ${ep.battute} battute" + (if (ep.traduzione.isNotBlank()) " · con traduzione" else ""),
+                    ep.stato == "pronto" -> Text(
+                        "${durata(ep.durataMs)} · sottotitoli giapponesi: ${ep.battute} battute" +
+                            (if (ep.subOrigine == "generati") " (generati)" else "") +
+                            (if (ep.traduzione.isNotBlank()) " · con traduzione" else ""),
                         color = Pal.Green, fontSize = 13.sp,
                     )
-                    "errore" -> Text("Non riesco a leggerlo — tocca per i dettagli", color = Pal.Red, fontSize = 13.sp)
-                    else -> Text("Mancano i sottotitoli giapponesi — tocca per sceglierli", color = Pal.Yellow, fontSize = 13.sp)
+                    ep.stato == "errore" -> Text("Non riesco a leggerlo — tocca per i dettagli", color = Pal.Red, fontSize = 13.sp)
+                    else -> Text("Mancano i sottotitoli giapponesi — tocca per sceglierli o generarli", color = Pal.Yellow, fontSize = 13.sp)
                 }
             }
             IconButton(onClick = onMenu) { Icon(Icons.Filled.MoreVert, contentDescription = "Opzioni", tint = Pal.Muted) }

@@ -17,6 +17,24 @@ android {
         targetSdk = 35
         versionCode = buildNumber
         versionName = "0.2.$buildNumber"
+
+        // Solo ARM a 64 bit: il motore dei sottotitoli dall'audio e' compilato per i core del Pixel.
+        ndk { abiFilters += "arm64-v8a" }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release")
+            }
+        }
+    }
+
+    // NDK: quello installato sulla macchina di GitHub (lo indica la build), altrimenti quello di AGP.
+    System.getenv("ANDROID_NDK_VERSION")?.let { ndkVersion = it }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     signingConfigs {

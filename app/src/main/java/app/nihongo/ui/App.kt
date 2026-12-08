@@ -106,9 +106,10 @@ fun App() {
                 },
                 onApriKanji = { k -> apri("kanji|$k") },
                 onInterrogami = { titolo, righe ->
+                    val generati = Libreria.trova(ctx, parti.getOrElse(1) { "" })?.subOrigine == "generati"
                     chiudiTutto()
                     tab = Tab.Sensei
-                    sensei.interrogaEpisodio(titolo, righe)
+                    sensei.interrogaEpisodio(titolo, righe, generati)
                 },
             )
             return
@@ -168,8 +169,9 @@ fun App() {
                     onInterroga = { ep ->
                         val righe = righeDaInterrogare(Libreria.battute(ctx, ep.id, "ja"), Libreria.battute(ctx, ep.id, "tr"), null)
                         tab = Tab.Sensei
-                        sensei.interrogaEpisodio(ep.titolo, righe)
+                        sensei.interrogaEpisodio(ep.titolo, righe, ep.subOrigine == "generati")
                     },
+                    onImpostazioni = { tab = Tab.Impostazioni },
                 )
                 Tab.Kanji -> KanjiScreen(
                     onApri = { k -> apri("kanji|$k") },

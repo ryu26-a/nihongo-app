@@ -100,6 +100,25 @@ void ricuci_utf8(std::vector<Segmento> & v) {
 
 }  // namespace
 
+std::string in_tsv(const Esito & e, double durata_s) {
+    std::ostringstream o;
+    char buf[256];
+    std::snprintf(buf, sizeof buf, "# audio_s=%.1f totale_ms=%.0f encoder_ms=%.0f decoder_ms=%.0f passate=%d segmenti=%zu voci=%zu\n",
+                  durata_s, e.ms_totale, e.ms_encoder, e.ms_decoder, e.passate, e.segmenti.size(), e.voci.size());
+    o << buf;
+    for (const auto & s : e.segmenti) {
+        std::string testo = s.testo;
+        for (char & c : testo) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+        std::snprintf(buf, sizeof buf, "S\t%lld\t%lld\t%.3f\t", static_cast<long long>(s.t0), static_cast<long long>(s.t1), s.p);
+        o << buf << testo << '\n';
+    }
+    for (const auto & v : e.voci) {
+        std::snprintf(buf, sizeof buf, "V\t%lld\t%lld\n", static_cast<long long>(v.t0), static_cast<long long>(v.t1));
+        o << buf;
+    }
+    return o.str();
+}
+
 Trascrittore::~Trascrittore() {
     if (ctx) whisper_free(ctx);
 }

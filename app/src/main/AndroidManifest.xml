@@ -5,6 +5,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Per la parte parlata: la prova d'ascolto e, in futuro, l'interrogazione a voce. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Sottotitoli dall'audio: il lavoro (qualche decina di minuti) gira come servizio in primo piano con una
+         notifica, e tiene sveglio il processore anche a schermo spento. Il modello si scarica con il gestore
+         degli scaricamenti di Android (stessa autorizzazione INTERNET). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Android 11+: per vedere i servizi di riconoscimento vocale e i motori di voce installati. -->
     <queries>
@@ -34,5 +42,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".asr.TrascrizioneService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProcessing|dataSync" />
     </application>
 </manifest>

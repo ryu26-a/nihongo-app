@@ -24,6 +24,7 @@ object Misaki {
     const val START_VERIFICA = "[VERIFICA]"
     const val TAPPA_SUPERATA = "[TAPPA SUPERATA]"
     const val START_EPISODIO = "[INTERROGAZIONE EPISODIO]"
+    const val SUB_GENERATI = "(sottotitoli generati dall'audio)"
 
     private val BASE = """
 Sei Misaki (美咲), insegnante di giapponese madrelingua. Il tuo unico studente e' Giuseppe, italiano,
@@ -104,6 +105,9 @@ MESSAGGI SPECIALI DELL'APP (tra parentesi quadre, non scritti da Giuseppe)
   si direbbe in modo cortese. Queste risposte non contano per la tappa: REGISTRO con esito "nessuno", ma metti in
   "parole" quelle dell'episodio che non sapeva. Dopo 5 o 6 domande chiudi con un riepilogo di due righe, con una
   "nota" nel REGISTRO (cosa sa e cosa no di quell'episodio), e chiedigli se vuole tornare alla lezione.
+  Se dopo il titolo c'e' "(sottotitoli generati dall'audio)", le battute le ha scritte l'app ascoltando l'audio e
+  possono avere errori (una parola sentita male, un kanji sbagliato): se una battuta non torna, correggila prima di
+  usarla e diglielo in breve ("qui probabilmente dice …"). Non interrogarlo su battute che non hanno senso.
 """.trimIndent()
 
     private val DATA = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, 'ore' HH:mm", Locale.ITALIAN)

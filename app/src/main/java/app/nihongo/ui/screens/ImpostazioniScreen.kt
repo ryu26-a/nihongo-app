@@ -212,6 +212,10 @@ fun ImpostazioniScreen(onControlloVoce: () -> Unit) {
             }
 
             Spacer(Modifier.height(6.dp))
+            SectionLabel("Episodi")
+            Card { SchedaSottotitoliAudio() }
+
+            Spacer(Modifier.height(6.dp))
             SectionLabel("Voce")
             Card {
                 Text("Voce di Misaki", color = Pal.Text, fontSize = 15.sp)

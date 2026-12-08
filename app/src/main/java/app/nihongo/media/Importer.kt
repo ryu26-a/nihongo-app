@@ -128,10 +128,14 @@ object Importer {
         val uri = Uri.parse(ep.uri)
         if (!isMatroska(ctx, uri)) {
             val audio = audioGiapponese(lingueAudioMp4(ctx, uri))
-            return ep.copy(
-                stato = "senza_sub",
-                audioJa = audio,
-                nota = "Nei file .mp4 l'app non legge i sottotitoli interni: scegli un file .srt / .ass / .vtt a parte.",
+            return conGenerati(
+                ctx, ep,
+                ep.copy(
+                    stato = "senza_sub",
+                    audioJa = audio,
+                    nota = "Nei file .mp4 l'app non legge i sottotitoli interni: scegli un file .srt / .ass / .vtt a parte, " +
+                        "oppure generali dall'audio.",
+                ),
             )
         }
         val res: MkvReader.Result = ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
@@ -163,7 +167,7 @@ object Importer {
                     "): non si possono leggere come testo."
                 else -> "Il file non contiene sottotitoli."
             }
-            return ep.copy(stato = "senza_sub", durataMs = durata, audioJa = audio, traduzione = trDesc, nota = nota)
+            return conGenerati(ctx, ep, ep.copy(stato = "senza_sub", durataMs = durata, audioJa = audio, traduzione = trDesc, nota = nota))
         }
         val ja = candidati[iJa].cues
         Libreria.salvaBattute(ctx, ep.id, "ja", ja)
@@ -177,6 +181,14 @@ object Importer {
             audioJa = audio,
             nota = "",
         )
+    }
+
+    /** Rileggendo il file, i sottotitoli gia' generati dall'audio restano (il file non ne ha di suoi). */
+    private fun conGenerati(ctx: Context, ep: Episodio, nuovo: Episodio): Episodio {
+        if (ep.subOrigine != "generati") return nuovo
+        val n = Libreria.battute(ctx, ep.id, "ja").size
+        if (n == 0) return nuovo
+        return nuovo.copy(stato = "pronto", subOrigine = ep.subOrigine, subDettaglio = ep.subDettaglio, battute = n, nota = ep.nota)
     }
 
     private fun descrivi(lang: String, name: String): String {

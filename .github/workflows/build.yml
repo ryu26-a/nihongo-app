@@ -15,9 +15,24 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      # Sorgenti di whisper.cpp per i sottotitoli dall'audio, a una versione fissa (v1.9.6):
+      # si compilano dentro l'app (app/src/main/cpp/CMakeLists.txt), solo CPU.
+      - uses: actions/checkout@v4
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: 96ec4d9823e9d0211944172da35f9f29134af990
+          path: third_party/whisper.cpp
+          persist-credentials: false
+
+      - name: NDK installato
+        run: |
+          ls "$ANDROID_HOME/ndk" || true
+          NDK=$(ls "$ANDROID_HOME/ndk" 2>/dev/null | sort -V | tail -1)
+          if [ -n "$NDK" ]; then echo "ANDROID_NDK_VERSION=$NDK" >> "$GITHUB_ENV"; echo "Uso l'NDK $NDK"; fi
 
       - uses: actions/setup-java@v4
         with:
@@ -88,6 +103,23 @@ jobs:
               || { echo "::error::R8 ha rinominato o tolto le classi di Kuromoji"; exit 1; }
           else
             echo "::warning::apkanalyzer non trovato: controllo delle classi saltato"
+          fi
+          # motore dei sottotitoli dall'audio: libreria nativa e VAD dentro l'APK
+          unzip -l "$APK" | grep -E "lib/arm64-v8a/libnihongo_asr.so|assets/asr/silero-v6.2.0.bin" \
+            || { echo "::error::Manca la libreria nativa o il VAD nell'APK"; exit 1; }
+          N_LIB=$(unzip -l "$APK" | grep -c "lib/arm64-v8a/libnihongo_asr.so")
+          [ "$N_LIB" = "1" ] || { echo "::error::libnihongo_asr.so non trovata"; exit 1; }
+          if [ -n "$ANDROID_NDK_VERSION" ]; then
+            OD="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
+            mkdir -p /tmp/apk && unzip -o -q "$APK" "lib/arm64-v8a/*" -d /tmp/apk
+            "$OD" -p /tmp/apk/lib/arm64-v8a/libnihongo_asr.so | grep -E "^ *LOAD" | head -4
+            if "$OD" -p /tmp/apk/lib/arm64-v8a/libnihongo_asr.so | grep -E "^ *LOAD" | grep -qv "align 2\*\*14"; then
+              echo "::error::libnihongo_asr.so non e' allineata a 16 KB"; exit 1
+            fi
+            ND=$("$OD" -d /tmp/apk/lib/arm64-v8a/libnihongo_asr.so | grep -cE "\b(sdot|udot)\b" || true)
+            NM=$("$OD" -d /tmp/apk/lib/arm64-v8a/libnihongo_asr.so | grep -cE "\b(smmla|ummla)\b" || true)
+            echo "Istruzioni nella libreria: dotprod $ND, i8mm $NM"
+            ls -la /tmp/apk/lib/arm64-v8a/
           fi
           ls -la "$APK"
 

@@ -275,13 +275,15 @@ object Classe {
      */
     fun contesto(ctx: Context): String {
         val sb = StringBuilder(Quaderno.contestoPerClasse(ctx))
-        val episodi = Libreria.carica(ctx).filter { it.vistoIl > 0 }.sortedByDescending { it.vistoIl }.take(3)
+        // quelli guardati prima che l'app segnasse la data hanno solo la posizione: vengono dopo
+        val episodi = Libreria.carica(ctx).filter { it.vistoIl > 0 || it.posizioneMs > 0 }
+            .sortedWith(compareByDescending<Episodio> { it.vistoIl }.thenByDescending { it.aggiunto }).take(3)
         if (episodi.isNotEmpty()) {
             sb.append("Episodi che sta guardando (dal piu' recente):\n")
             episodi.forEachIndexed { i, e ->
                 sb.append("- «").append(e.titolo).append("»")
                 if (e.durataMs > 0) sb.append(", visto fino al ").append((e.posizioneMs * 100 / e.durataMs).coerceIn(0, 100)).append("%")
-                sb.append(" (").append(data(e.vistoIl)).append(")")
+                if (e.vistoIl > 0) sb.append(" (").append(data(e.vistoIl)).append(")")
                 if (e.subOrigine == "generati") sb.append(", sottotitoli generati dall'audio (possono avere errori)")
                 sb.append('\n')
                 if (i == 0) {

@@ -133,7 +133,7 @@ class ClasseViewModel(app: Application) : AndroidViewModel(app) {
     var nuovaRisposta by mutableStateOf<ChatMsg?>(null)
 
     /** Il prompt di questa sessione: resta identico finche' la lezione e' aperta, cosi' Claude lo tiene in cache. */
-    private var system: String? = null
+    @Volatile private var system: String? = null
     private val ctx get() = getApplication<Application>()
 
     fun apri(id: String) {
@@ -209,11 +209,12 @@ class ClasseViewModel(app: Application) : AndroidViewModel(app) {
         busy = true
         val nome = Classe.nomeChat(id)
         val model = Settings.senseiModel(ctx)
-        val sys = prompt(id)
         val history = Claude.normalize(msgs.takeLast(LIMITE_STORIA).map { Claude.Msg(it.role, it.text) })
         viewModelScope.launch {
             try {
                 val reply = withContext(Dispatchers.IO) {
+                    // il contesto legge episodi, battute e kanji: fuori dal thread principale
+                    val sys = prompt(id)
                     Claude.send(key, model, sys, history, maxTokens = 2000, cache = true)
                 }
                 val risposta = ChatMsg("assistant", reply.ifBlank { "…" })

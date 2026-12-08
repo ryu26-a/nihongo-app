@@ -183,6 +183,20 @@ object KanjiStore {
     /** "nuovo", "ripasso" o "imparato". */
     fun etichetta(kanji: String): String = KanjiSrs.etichetta(stati[kanji])
 
+    /**
+     * Per Misaki in classe: quanti kanji sono nel percorso, quanti sono imparati e gli ultimi studiati (dal piu'
+     * recente), con il significato quando la scheda c'e'.
+     */
+    fun perClasse(ctx: Context, quanti: Int = 15): Triple<Int, Int, List<String>> {
+        carica(ctx)
+        val imparati = stati.values.count { KanjiSrs.etichetta(it) == "imparato" }
+        val recenti = stati.entries
+            .sortedByDescending { it.value.ultimo }
+            .take(quanti)
+            .map { (k, _) -> scheda(ctx, k)?.significato?.takeIf { it.isNotBlank() }?.let { "$k ($it)" } ?: k }
+        return Triple(stati.size, imparati, recenti)
+    }
+
     private fun oggi(): String = KanjiSrs.giornoDi(System.currentTimeMillis(), zona).toString()
 
     private fun allineaGiorno() {

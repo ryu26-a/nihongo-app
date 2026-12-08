@@ -143,6 +143,10 @@ fun PlayerScreen(
     onChiediMisaki: (String) -> Unit,
     onApriKanji: (String) -> Unit,
     onInterrogami: (String, List<Pair<String, String?>>) -> Unit,
+    /** Lezione in classe sulle battute viste fin qui (titolo, battute). */
+    onLezione: (String, List<Pair<String, String?>>) -> Unit,
+    /** Lezione libera in classe su una battuta (l'argomento, gia' scritto). */
+    onSpiegaInClasse: (String) -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -298,6 +302,18 @@ fun PlayerScreen(
                 )
             }
             if (cues.isNotEmpty()) {
+                // lezione in classe sulle battute viste fin qui (tutto l'episodio se non e' ancora partito)
+                Box(
+                    Modifier
+                        .background(Pal.Surface, RoundedCornerShape(18.dp))
+                        .border(1.dp, Pal.Line, RoundedCornerShape(18.dp))
+                        .clickable {
+                            player.pause()
+                            onLezione(ep.titolo, righeDaInterrogare(cues, trad, indice.takeIf { it >= 0 }))
+                        }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                ) { Text("In classe", color = Pal.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                Spacer(Modifier.width(6.dp))
                 // Misaki interroga sulle battute viste fin qui (tutto l'episodio se non e' ancora partito)
                 Box(
                     Modifier
@@ -549,6 +565,19 @@ fun PlayerScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Chiedi a Misaki di questa frase", color = Pal.Text) }
+                OutlinedButton(
+                    onClick = {
+                        val argomento = buildString {
+                            append("la battuta «").append(frase.replace('\n', ' ')).append("» dell'episodio «").append(ep.titolo).append("»")
+                            if (traduzione != null) append(" (sottotitolo: «").append(traduzione).append("»)")
+                            append(", con la parola «").append(p.superficie).append("»: che cosa vuol dire, la grammatica che c'e' dentro e come si direbbe nella vita reale")
+                        }
+                        parolaScelta = null
+                        player.pause()
+                        onSpiegaInClasse(argomento)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Spiegamela in classe", color = Pal.Text) }
             }
         }
     }

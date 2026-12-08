@@ -1,5 +1,22 @@
 # Versioni
 
+## 0.2 (08/12/2026 · In classe con Misaki professoressa)
+
+- Nuova scheda **Classe**: Misaki fa la **professoressa**, con lezioni vere. Spiega in italiano con esempi giapponesi,
+  scrive alla **lavagna** (con i furigana sopra i kanji), controlla che tu abbia capito prima di andare avanti, poi
+  pratica, riepilogo e un piccolo compito.
+- **Programma di 41 lezioni** che segue le tappe del percorso, dai kana fino a casa, scuola e medico. Puoi fare
+  qualsiasi lezione; la scheda ti propone la prossima. C'è anche la **lezione libera**: scegli tu l'argomento.
+- **Puoi interromperla quando vuoi** per fare domande e chiedere approfondimenti, scrivendo o parlando. Ci sono le
+  domande lampo: «Non ho capito», «Un altro esempio», «Approfondisci», «Andiamo avanti».
+- **Due microfoni**, uno per l'**italiano** e uno per il **giapponese**. Misaki **legge ad alta voce** la lezione:
+  l'italiano con una voce italiana e il giapponese con la sua voce (si spegne con l'altoparlante in alto). Tocca una
+  frase giapponese per riascoltarla.
+- **Tutto collegato**: in classe Misaki conosce gli episodi che guardi (con le ultime battute che hai sentito), le
+  frasi e le parole che salvi, i kanji che studi e gli errori degli esercizi, e li usa come esempi. Dalla scheda di un
+  episodio o dal player puoi fare una **lezione su quell'episodio**; dal foglio di una parola, «Spiegamela in classe».
+  Quello che impari in classe torna nella scheda Sensei per gli esercizi.
+
 ## 0.2 (08/12/2026 · rigenerare i sottotitoli senza perdere la traduzione)
 
 - Se rigeneri i sottotitoli dall'audio e le battute escono **identiche**, la traduzione di Claude fatta prima resta

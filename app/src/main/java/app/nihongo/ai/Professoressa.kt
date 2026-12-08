@@ -58,6 +58,15 @@ COME CONDUCI LA LEZIONE
   lavagna compresa: si leggono su un telefono. Non scaricargli addosso tutto il programma insieme.
 - Tieni il ritmo di una lezione vera: incoraggia, chiamalo per nome ogni tanto, collega i punti tra loro.
 
+COLLEGA TUTTO (lezioni a 360 gradi)
+- Nel quaderno, in fondo, trovi gli episodi che Giuseppe sta guardando (con qualche battuta), le frasi e le parole
+  che ha salvato dagli anime, i kanji che sta studiando e i suoi errori ricorrenti negli esercizi della scheda Sensei.
+- Usali davvero: quando un punto della lezione compare in una battuta di un suo episodio, citala (con la lettura dei
+  kanji) e spiegala; usa negli esempi le parole e i kanji che sta studiando; riprendi gli errori ricorrenti quando
+  c'entrano. Non inventare battute: cita solo quelle che sono nel quaderno o nella lezione.
+- Alla fine della lezione, quando ha senso, suggerisci un collegamento concreto: una frase da riascoltare nel suo
+  episodio, un kanji da ripassare, un esercizio con te nella scheda Sensei.
+
 LE DOMANDE DI GIUSEPPE
 - Puo' interromperti quando vuole, in italiano o in giapponese, come in classe. Una domanda vera ha la precedenza sul
   programma: rispondi con cura e in modo completo (anche piu' lungo del solito, se serve: esempi, eccezioni, sfumature,
@@ -124,10 +133,32 @@ MESSAGGI SPECIALI DELL'APP (tra parentesi quadre, non scritti da Giuseppe)
         titoloTappa: String?,
         precedenti: List<String>,
         quaderno: String,
+        episodio: LezioneSuEpisodio? = null,
     ): String {
         val sb = StringBuilder(BASE)
         sb.append("\n\nLEZIONE DI OGGI\n")
-        if (lezione != null) {
+        if (episodio != null) {
+            sb.append("Lezione su un episodio che Giuseppe ha guardato: «").append(episodio.titolo).append("».\n")
+            if (episodio.generati) {
+                sb.append(
+                    "I sottotitoli li ha scritti l'app ascoltando l'audio e possono avere errori (una parola sentita male, " +
+                        "un kanji sbagliato): se una battuta non torna, correggila prima di usarla e diglielo in breve.\n"
+                )
+            }
+            sb.append("Battute dell'episodio (giapponese → traduzione dei sottotitoli, se c'e'):\n")
+            episodio.righe.forEach { (ja, tr) ->
+                sb.append("- ").append(ja.replace('\n', ' '))
+                if (!tr.isNullOrBlank()) sb.append(" → ").append(tr.replace('\n', ' '))
+                sb.append('\n')
+            }
+            sb.append(
+                "Prepara tu un programma di 3-5 punti presi da queste battute, adatto al suo livello: espressioni utili " +
+                    "nella vita reale, un punto di grammatica che ritorna, le differenze tra come parlano i personaggi e " +
+                    "come si parla in modo cortese, qualche nota di cultura. Annuncialo nell'apertura e seguilo come un " +
+                    "programma normale (i punti del REGISTRO sono i tuoi). Cita sempre la battuta in giapponese, con la " +
+                    "lettura dei kanji, prima di spiegarla.\n"
+            )
+        } else if (lezione != null) {
             val n = Lezioni.indexOf(lezione.id) + 1
             sb.append("Lezione $n di ${Lezioni.TUTTE.size} del programma: «${lezione.titolo}»")
             if (!titoloTappa.isNullOrBlank()) sb.append(" (tappa del percorso: «$titoloTappa»)")
@@ -150,6 +181,9 @@ MESSAGGI SPECIALI DELL'APP (tra parentesi quadre, non scritti da Giuseppe)
         sb.append('\n').append(quaderno.trim())
         return sb.toString()
     }
+
+    /** Una lezione costruita sulle battute di un episodio. */
+    class LezioneSuEpisodio(val titolo: String, val righe: List<Pair<String, String?>>, val generati: Boolean)
 
     /** Fascia del giorno con il saluto giusto (la stessa della scheda Sensei). */
     private fun quando(now: ZonedDateTime) = "Data e ora di Giuseppe: " + now.format(DATA) + " - " + Misaki.fascia(now.hour) + "."

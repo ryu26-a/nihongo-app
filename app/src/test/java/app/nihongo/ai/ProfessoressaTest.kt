@@ -35,6 +35,18 @@ class ProfessoressaTest {
     }
 
     @Test
+    fun lezioneSuUnEpisodio() {
+        val ep = Professoressa.LezioneSuEpisodio("Frieren 1", listOf("行（い）くぞ！" to "Andiamo!", "ありがとう" to null), generati = true)
+        val p = Professoressa.systemPrompt(null, null, null, emptyList(), "Q", ep)
+        assertTrue(p.contains("Lezione su un episodio che Giuseppe ha guardato: «Frieren 1»."))
+        assertTrue(p.contains("- 行（い）くぞ！ → Andiamo!\n"))
+        assertTrue(p.contains("- ありがとう\n"))
+        assertTrue(p.contains("possono avere errori"))
+        assertFalse(p.contains("Lezione libera"))
+        assertTrue(p.contains("COLLEGA TUTTO"))
+    }
+
+    @Test
     fun messaggiDellAppConDataEOra() {
         val sera = ZonedDateTime.of(2026, 12, 8, 19, 30, 0, 0, ZoneId.of("Europe/Rome"))
         val inizio = Professoressa.messaggioInizio(sera)

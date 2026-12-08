@@ -26,6 +26,8 @@ data class Episodio(
     /** true = audio giapponese trovato, false = audio in un'altra lingua, null = non indicato nel file. */
     val audioJa: Boolean? = null,
     val nota: String = "",
+    /** Ultima volta che l'ha guardato (millisecondi), 0 se mai: serve a Misaki in classe. */
+    val vistoIl: Long = 0,
 )
 
 object Libreria {
@@ -59,6 +61,7 @@ object Libreria {
                     traduzione = o.optString("traduzione"),
                     audioJa = if (o.has("audioJa") && !o.isNull("audioJa")) o.getBoolean("audioJa") else null,
                     nota = o.optString("nota"),
+                    vistoIl = o.optLong("vistoIl", 0),
                 )
             }
         } catch (e: Exception) {
@@ -76,7 +79,7 @@ object Libreria {
                     .put("dimensione", e.dimensione).put("durataMs", e.durataMs).put("aggiunto", e.aggiunto)
                     .put("posizioneMs", e.posizioneMs).put("stato", e.stato).put("subOrigine", e.subOrigine)
                     .put("subDettaglio", e.subDettaglio).put("battute", e.battute).put("traduzione", e.traduzione)
-                    .put("audioJa", e.audioJa ?: JSONObject.NULL).put("nota", e.nota)
+                    .put("audioJa", e.audioJa ?: JSONObject.NULL).put("nota", e.nota).put("vistoIl", e.vistoIl)
             )
         }
         val f = file(ctx)
@@ -111,7 +114,8 @@ object Libreria {
         val lista = carica(ctx)
         val ep = lista.firstOrNull { it.id == id } ?: return
         if (kotlin.math.abs(ep.posizioneMs - ms) < 1000) return
-        salva(ctx, lista.map { if (it.id == id) it.copy(posizioneMs = ms) else it })
+        val ora = System.currentTimeMillis()
+        salva(ctx, lista.map { if (it.id == id) it.copy(posizioneMs = ms, vistoIl = ora) else it })
     }
 
     /** tipo = "ja" (sottotitoli giapponesi) oppure "tr" (traduzione). */

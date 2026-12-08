@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -28,11 +29,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.nihongo.data.Classe
 import app.nihongo.data.Libreria
+import app.nihongo.ui.screens.ClasseScreen
 import app.nihongo.ui.screens.ImpostazioniScreen
 import app.nihongo.ui.screens.KanjiRipassoScreen
 import app.nihongo.ui.screens.KanjiSchedaScreen
 import app.nihongo.ui.screens.KanjiScreen
+import app.nihongo.ui.screens.LezioneScreen
 import app.nihongo.ui.screens.LibreriaScreen
 import app.nihongo.ui.screens.PercorsoScreen
 import app.nihongo.ui.screens.PlayerScreen
@@ -47,13 +51,14 @@ enum class Tab(val label: String, val icon: ImageVector?, val glifo: String? = n
     Libreria("Libreria", Icons.Outlined.VideoLibrary),
     Kanji("Kanji", null, "漢"),
     Ripasso("Ripasso", Icons.Outlined.Style),
+    InClasse("Classe", Icons.Outlined.School),
     Sensei("Sensei", Icons.Outlined.ChatBubbleOutline),
     Impostazioni("Impostaz.", Icons.Outlined.Settings),
 }
 
 /**
  * Schermate a tutto schermo sopra le schede, in pila (indietro torna alla precedente):
- * "percorso", "voce", "player|<id>|<ms>", "kanji|<kanji>", "kanjiripasso|<sessione>".
+ * "percorso", "voce", "player|<id>|<ms>", "kanji|<kanji>", "kanjiripasso|<sessione>", "classe|<lezione>".
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -76,8 +81,26 @@ fun App() {
 
     BackHandler(enabled = schermate.isNotEmpty()) { indietro() }
 
+    /** Lezione in classe sulle battute di un episodio (dalla Libreria o dal player). */
+    fun lezioneSuEpisodio(episodioId: String, titolo: String, righe: List<Pair<String, String?>>) {
+        if (righe.isEmpty()) return
+        val generati = Libreria.trova(ctx, episodioId)?.subOrigine == "generati"
+        apri("classe|" + Classe.nuovaSuEpisodio(ctx, episodioId, titolo, righe, generati))
+    }
+
     val s = schermate.lastOrNull()
     when {
+        s != null && s.startsWith("classe|") -> {
+            LezioneScreen(
+                id = s.removePrefix("classe|"),
+                onBack = { indietro() },
+                onApriImpostazioni = {
+                    chiudiTutto()
+                    tab = Tab.Impostazioni
+                },
+            )
+            return
+        }
         s == "percorso" -> {
             PercorsoScreen(
                 onBack = { indietro() },
@@ -111,6 +134,8 @@ fun App() {
                     tab = Tab.Sensei
                     sensei.interrogaEpisodio(titolo, righe, generati)
                 },
+                onLezione = { titolo, righe -> lezioneSuEpisodio(parti.getOrElse(1) { "" }, titolo, righe) },
+                onSpiegaInClasse = { argomento -> apri("classe|" + Classe.nuovaLibera(ctx, argomento)) },
             )
             return
         }
@@ -172,12 +197,17 @@ fun App() {
                         sensei.interrogaEpisodio(ep.titolo, righe, ep.subOrigine == "generati")
                     },
                     onImpostazioni = { tab = Tab.Impostazioni },
+                    onLezione = { ep ->
+                        val righe = righeDaInterrogare(Libreria.battute(ctx, ep.id, "ja"), Libreria.battute(ctx, ep.id, "tr"), null)
+                        lezioneSuEpisodio(ep.id, ep.titolo, righe)
+                    },
                 )
                 Tab.Kanji -> KanjiScreen(
                     onApri = { k -> apri("kanji|$k") },
                     onRipasso = { apri("kanjiripasso|${System.currentTimeMillis()}") },
                 )
                 Tab.Ripasso -> RipassoScreen(onAscolta = { id, ms -> apri("player|$id|$ms") })
+                Tab.InClasse -> ClasseScreen(onApri = { id -> apri("classe|$id") })
                 Tab.Sensei -> SenseiScreen(
                     onOpenSettings = { tab = Tab.Impostazioni },
                     onOpenPercorso = { apri("percorso") },

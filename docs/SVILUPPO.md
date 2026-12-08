@@ -3,7 +3,8 @@
 Stato al 08/12/2026: versione 0.2. Funzionano la conversazione con Misaki-sensei con il quaderno dei progressi (anche
 a voce, come colloquio), la Libreria (episodi caricati da Giuseppe, sottotitoli dagli .mkv, da file o **generati
 dall'audio sul telefono** con Anime Whisper), il player con furigana e parola toccata, la sezione Kanji (2136 jōyō),
-l'interrogazione sugli episodi e l'elenco delle frasi salvate. Le bozze delle schermate approvate da Giuseppe sono
+l'interrogazione sugli episodi, l'elenco delle frasi salvate e la scheda **Classe** (lezioni vere con Misaki
+professoressa, collegate a episodi, kanji ed esercizi). Le bozze delle schermate approvate da Giuseppe sono
 sulla tela "Nihongo — bozze app" su claude.ai.
 
 ## Decisioni prese con Giuseppe (06/12/2026)
@@ -42,11 +43,16 @@ sulla tela "Nihongo — bozze app" su claude.ai.
   gli id non si cambiano mai: sono le chiavi del quaderno), `KanjiCard`/`KanjiData` (schede e cartelli da
   `assets/kanji`), `KanjiSrs` (ripasso dilazionato), `KanjiQuiz` (domande), `KanjiCount` (frequenze negli episodi),
   `Romaji`, `SottotitoliAudio` (dal testo del modello alle battute: pulizia, frasi inventate, tempi agganciati al
-  parlato, battute lunghe spezzate), `Ricampionatore` (sinc a finestra, a flusso), `TagliAudio` (pezzi nei silenzi).
+  parlato, battute lunghe spezzate), `Ricampionatore` (sinc a finestra, a flusso), `TagliAudio` (pezzi nei silenzi),
+  `Lezioni` (il programma delle 41 lezioni in classe, legate alle tappe; id fissi), `RapportoAsr` (righe del rapporto).
 - `ai/`: `Claude` (chiamata alle API), `Misaki` (personaggio, formato, data e ora), `Significati` (parola toccata, Haiku, cache),
   `SchedaKanji` (schede dei kanji degli episodi preparate da Claude Sonnet, controllate e salvate),
-  `Parlato` (righe giapponesi da leggere ad alta voce, nomi leggibili delle voci; senza Android, `ParlatoTest`).
-- `data/`: `SecureStore` (chiave API cifrata con il Keystore), `Settings`, `ChatStore` (conversazione),
+  `Parlato` (righe giapponesi da leggere ad alta voce, nomi leggibili delle voci, blocchi della lavagna, furigana,
+  pezzi italiano/giapponese per la voce in classe; senza Android, `ParlatoTest` e `ProfessoressaTest`),
+  `Professoressa` (Misaki in classe: prompt fisso per lezione, messaggi dell'app, registro di classe).
+- `data/`: `SecureStore` (chiave API cifrata con il Keystore), `Settings`, `ChatStore` (conversazioni: Sensei e una per
+  lezione in `files/classe/<id>.json`), `Classe` (registro di classe in `files/classe.json`: stato delle lezioni,
+  lezioni libere e su episodi, riassunti, contesto a 360 gradi per Misaki),
   `Quaderno` (progressi, errori, parole, frasi, diario in `files/quaderno.json`), `Libreria` (episodi in
   `files/libreria.json`, battute in `files/sottotitoli/<id>_ja.json` e `_tr.json`, copertine in `files/copertine/`).
 - `media/`: `Importer` (permesso persistente sul file, durata, analisi .mkv, copertina, sottotitoli da file),
@@ -56,7 +62,8 @@ sulla tela "Nihongo — bozze app" su claude.ai.
   DownloadManager, verifica SHA-256, VAD dall'APK), `TrascrizioneService` (servizio in primo piano, pezzi, ripresa).
   Codice nativo in `app/src/main/cpp/` (`asr_core` senza Android, `asr_jni`, `CMakeLists.txt`).
 - `ui/`: `Theme` (colori `Pal`), `App` (schede + schermate sopra: percorso e player), `Components`.
-- `ui/screens/`: `SenseiScreen` (+ `SenseiViewModel`), `PercorsoScreen`, `LibreriaScreen` (+ `LibreriaViewModel`),
+- `ui/screens/`: `SenseiScreen` (+ `SenseiViewModel`), `ClasseScreen` (scheda Classe, `LezioneScreen`,
+  `ClasseViewModel`), `PercorsoScreen`, `LibreriaScreen` (+ `LibreriaViewModel`),
   `PlayerScreen`, `Placeholders` (Ripasso: elenco frasi salvate), `ImpostazioniScreen`.
 
 ## Formato delle risposte di Misaki
@@ -245,14 +252,47 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   core - 2, massimo 6: X4 + 5 A725 sul Tensor G5); audio_ctx gia' scartato (il modello si ripete e inventa).
 - Ancora da verificare: i codec audio dei file veri (AC3/DTS potrebbero non avere un decoder).
 
+## In classe (08/12/2026)
+
+- Richiesta di Giuseppe: "manca la parte dove Misaki e' una PROFESSORESSA a tutti gli effetti: lezioni in cui posso
+  fare domande e approfondire, come in classe; una sezione In classe dove posso parlare in italiano e in giapponese".
+  Poi: "alla fine deve essere tutto concatenato, comprensivo dei video che vedro': lezioni a 360 gradi".
+- Scheda **Classe** (tra Ripasso e Sensei): prossima lezione del programma, lezione libera (argomento scelto da lui),
+  lezioni fuori programma (libere e su episodi), programma completo per tappe. Nessun blocco: si puo' fare qualsiasi
+  lezione; la "prossima" e' la prima mai fatta.
+- Programma: `core/Lezioni` (41 lezioni, 2-4 per tappa, 3-5 punti ciascuna). Le tappe e la regola per superarle restano
+  della scheda Sensei: le lezioni in classe non contano per le tappe, ma parole ed errori vanno nel quaderno
+  (`Quaderno.daClasse`, fonte "classe") e le ultime lezioni chiuse finiscono nel contesto di Sensei, che le fa esercitare.
+- Lezione (`LezioneScreen`, rotta "classe|<id>"): fasi apertura (ripasso lampo) → spiegazione (un punto alla volta, con
+  domanda di controllo) → pratica → chiusura (riepilogo alla lavagna, compito). Barra delle fasi, "punto N di M" dal
+  REGISTRO di classe (`{"fase","punto","parole","errore","fine","riassunto"}`, `Professoressa.leggiRegistro`).
+  La lavagna e' un blocco tra `[LAVAGNA]` e `[/LAVAGNA]` (`Parlato.blocchi`), disegnata come ardesia con cornice; le
+  righe giapponesi hanno i furigana sopra i kanji (`Parlato.rubyPezzi` dalle letture tra parentesi) e si toccano per
+  ascoltarle. Domande lampo: "Non ho capito", "Un altro esempio", "Approfondisci", "Andiamo avanti". Menu: chiudi
+  la lezione ([CHIUDI CLASSE] → riepilogo), rifai da capo. Dopo 2 ore di pausa: "Riprendi da dove eravamo".
+- Voce: due tasti da tenere premuti, IT e 日本 (`Ascoltatore.inizia(frasi, lingua)`, suggerimenti solo in giapponese);
+  Misaki legge le risposte con `VoceMisaki.parlaParti`: italiano con voce italiana (se il motore ce l'ha) e giapponese
+  con la sua voce, a pezzi (`Parlato.partiDaLeggere`: anche dentro una riga italiana le parole giapponesi passano alla
+  voce giapponese; letture e romaji tolti). Voce e lingua viaggiano con ogni richiesta di sintesi. Altoparlante in alto
+  per spegnerla (`Settings.classeVoce`).
+- 360 gradi (`Classe.contesto`): quaderno (tappa, errori ricorrenti, parole recenti), episodi guardati (nuovo
+  `Episodio.vistoIl`, aggiornato con la posizione) con le ultime 10 battute sentite del piu' recente, frasi salvate,
+  kanji in studio (`KanjiStore.perClasse`). Lezione su un episodio: dalla scheda dell'episodio ("Lezione in classe su
+  questo episodio", battute campionate) o dal player ("In classe", battute viste fin qui); le battute si salvano con la
+  lezione. Dal foglio della parola nel player: "Spiegamela in classe" (lezione libera sulla battuta).
+- Costi: il prompt della lezione resta identico finche' la lezione e' aperta (data e ora vanno nei messaggi
+  dell'app) e `Claude.send(cache = true)` mette in cache prompt e conversazione: dal secondo turno si rilegge a un
+  decimo del prezzo. Storia fino a 100 messaggi, risposte fino a 2000 token.
+
 ## Prossimi passi
 
-1. Sottotitoli dall'audio su un episodio vero: tempo, calore e qualita' dal rapporto, poi regolare raggruppamento
+1. In classe: prove vere (ritmo delle lezioni, lunghezza dei messaggi, voce italiana disponibile sul telefono, costi).
+2. Sottotitoli dall'audio su un episodio vero: tempo, calore e qualita' dal rapporto, poi regolare raggruppamento
    e thread.
-2. Kanji: eventuali ritocchi dopo l'uso vero (velocita' dei nuovi, gruppi, trucchi).
-3. **Ripasso** con ripetizione dilazionata (flashcard dalle frasi salvate, voce originale dall'episodio).
-4. Possibili: traccia di sottotitoli interna agli .mp4 (tx3g), schermo intero orizzontale nel player.
-5. Risposte a voce senza Google: con Anime Whisper ogni risposta costerebbe una passata intera (secondi di attesa) e il
+3. Kanji: eventuali ritocchi dopo l'uso vero (velocita' dei nuovi, gruppi, trucchi).
+4. **Ripasso** con ripetizione dilazionata (flashcard dalle frasi salvate, voce originale dall'episodio).
+5. Possibili: traccia di sottotitoli interna agli .mp4 (tx3g), schermo intero orizzontale nel player.
+6. Risposte a voce senza Google: con Anime Whisper ogni risposta costerebbe una passata intera (secondi di attesa) e il
    modello tende a "correggere" verso il giapponese degli anime: per ora resta il riconoscimento di Google.
 
 ## Note pratiche per chi riprende

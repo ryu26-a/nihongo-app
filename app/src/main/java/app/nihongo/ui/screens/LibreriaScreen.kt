@@ -199,7 +199,12 @@ fun durata(ms: Long): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibreriaScreen(onPlay: (String) -> Unit, onInterroga: (Episodio) -> Unit, onImpostazioni: () -> Unit) {
+fun LibreriaScreen(
+    onPlay: (String) -> Unit,
+    onInterroga: (Episodio) -> Unit,
+    onImpostazioni: () -> Unit,
+    onLezione: (Episodio) -> Unit,
+) {
     val vm: LibreriaViewModel = viewModel()
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf<Episodio?>(null) }
@@ -350,6 +355,10 @@ fun LibreriaScreen(onPlay: (String) -> Unit, onInterroga: (Episodio) -> Unit, on
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Pal.Accent, contentColor = Pal.Bg),
                     ) { Text("Guarda e studia", fontWeight = FontWeight.SemiBold) }
+                    OutlinedButton(
+                        onClick = { menu = null; onLezione(ep) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Lezione in classe su questo episodio", color = Pal.Text) }
                     OutlinedButton(
                         onClick = { menu = null; onInterroga(ep) },
                         modifier = Modifier.fillMaxWidth(),

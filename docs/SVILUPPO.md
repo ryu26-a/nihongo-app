@@ -226,7 +226,13 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   secondo di audio e modello, sono **~7-8 s a passata**: piu' lenta della stima (4-6 s). Sul banco di prova di GitHub
   l'encoder e' il 98-99% del tempo di ogni passata (giro 3: 224 s su 227). Per un episodio di 24 minuti (100-130
   gruppi) la nuova stima e' **15-20 minuti**, di piu' se il telefono si scalda e rallenta. Da misurare su un episodio
-  vero, con il rapporto.
+  vero, con il rapporto. Seconda prova, stesso file, v0.2.26: **36 s** (1 min di audio in 36 s, 18 battute): se e'
+  questo il valore normale sono ~5,5 s a passata e un episodio sta sui 10-15 minuti; la differenza fra le due prove
+  (53 → 36 s) e' da capire col rapporto.
+- Rigenerando: la traduzione di Claude ha i tempi delle battute giapponesi di prima, quindi `TrascrizioneService`
+  la tiene solo se le nuove battute sono identiche (`SottotitoliAudio.stesse`: testo e tempi, nello stesso ordine);
+  se sono cambiate toglie la traccia "tr" e la rifa' (o la lascia da rifare dalla scheda, senza chiave). Una
+  traduzione presa da un file (tempi suoi) resta sempre.
 - Rapporto (`TrascrizioneService.rapporto`, righe da `core/RapportoAsr`, test in CoreTest): si fa sempre (riuscito,
   annullato, errore), sta in `Stato.rapporto` e in `files/asr/rapporti/<id>.txt`, si copia dalla scheda
   dell'episodio. Dentro: telefono, core e thread, durata dell'audio, fasi (audio, modello, ascolto), batteria e

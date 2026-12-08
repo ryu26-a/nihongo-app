@@ -279,6 +279,16 @@ public class CoreTest {
         check(!car.contains("ftype"), "rapporto: ftype non serve");
         eq(RapportoAsr.caricamento(reg, 2).split("\n").length, 2, "rapporto: al massimo n righe");
         eq(RapportoAsr.caricamento(null, 5), "", "rapporto: registro vuoto");
+        java.util.List<Cue> uno = java.util.Arrays.asList(new Cue(1000, 2500, "おはよう。"), new Cue(3000, 4200, "今日は早いね。"));
+        java.util.List<Cue> due = java.util.Arrays.asList(new Cue(1000, 2500, "おはよう。"), new Cue(3000, 4200, "今日は早いね。", "stile"));
+        check(SottotitoliAudio.stesse(uno, due), "rigenerati: battute uguali (lo stile non conta)");
+        check(!SottotitoliAudio.stesse(uno, java.util.Arrays.asList(new Cue(1000, 2500, "おはよう。"), new Cue(3000, 4300, "今日は早いね。"))),
+            "rigenerati: tempi diversi");
+        check(!SottotitoliAudio.stesse(uno, java.util.Arrays.asList(new Cue(1000, 2500, "おはよう。"), new Cue(3000, 4200, "今日は速いね。"))),
+            "rigenerati: testo diverso");
+        check(!SottotitoliAudio.stesse(uno, uno.subList(0, 1)), "rigenerati: numero diverso");
+        check(!SottotitoliAudio.stesse(new java.util.ArrayList<Cue>(), uno), "rigenerati: prima non c'erano");
+        check(!SottotitoliAudio.stesse(null, uno), "rigenerati: null");
     }
 
     static void sottotitoliDaAudio() {

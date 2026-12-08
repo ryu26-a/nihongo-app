@@ -399,24 +399,31 @@ class TrascrizioneService : Service() {
                 append("Sottotitoli generati dall'audio: qualche parola può essere sbagliata.")
                 if (giapponese < 0.3) append(" Attenzione: le battute non sembrano giapponesi, forse la traccia audio è in un'altra lingua.")
             }
+            // la traduzione di Claude segue le battute giapponesi di prima (stessi tempi): se rigenerando sono
+            // cambiate, non combacia piu' e va rifatta; una traduzione presa da un file ha tempi suoi e resta
+            val stesse = SottotitoliAudio.stesse(Libreria.battute(this, id, "ja"), cues)
             Libreria.salvaBattute(this, id, "ja", cues)
-            val attuale = Libreria.trova(this, id) ?: ep
-            Libreria.aggiorna(
-                this,
-                attuale.copy(
-                    stato = "pronto",
-                    subOrigine = "generati",
-                    subDettaglio = "${ModelloAsr.attuale.nome} sul telefono, $audioDurata di audio in $tempoFatto",
-                    battute = cues.size,
-                    nota = nota,
-                ),
+            val prima = Libreria.trova(this, id) ?: ep
+            val diClaude = prima.traduzione == TraduzioneEpisodio.DESCRIZIONE
+            val superata = diClaude && !stesse
+            if (superata) Libreria.togliBattute(this, id, "tr")
+            val attuale = prima.copy(
+                stato = "pronto",
+                subOrigine = "generati",
+                subDettaglio = "${ModelloAsr.attuale.nome} sul telefono, $audioDurata di audio in $tempoFatto",
+                battute = cues.size,
+                nota = nota,
+                traduzione = if (superata) "" else prima.traduzione,
             )
+            Libreria.aggiorna(this, attuale)
             dir.deleteRecursively()
             pcm.delete()
             val fatto = "$audioDurata di audio in $tempoFatto, ${cues.size} battute"
 
             // 5. la traduzione in italiano, se il file non ne aveva una (la fa Claude: serve internet e la chiave)
-            var traduzione = ""
+            var traduzione = if (diClaude && stesse) ", uguali a prima: traduzione tenuta" else ""
+            if (diClaude && stesse) misure.traduzione = "tenuta quella di prima (battute identiche)"
+            if (superata) misure.traduzione = "tolta quella di prima (battute cambiate), senza chiave non si rifa'"
             if (attuale.traduzione.isBlank() && !SecureStore.loadApiKey(this).isNullOrBlank()) {
                 s = s.copy(fase = Fase.TRADUZIONE, progresso = 0f, dettaglio = "Traduco in italiano con Claude…", restanteMs = -1)
                 aggiorna(s, forza = true)
@@ -426,7 +433,8 @@ class TrascrizioneService : Service() {
                         if (annullato) throw Annullato()
                         aggiorna(s.copy(progresso = f, dettaglio = "Traduco in italiano con Claude… ${(f * 100).toInt()}%").also { s = it })
                     }
-                    misure.traduzione = "$righe battute in ${RapportoAsr.tempo(SystemClock.elapsedRealtime() - inizioTraduzione)} " +
+                    misure.traduzione = (if (superata) "rifatta (battute cambiate): " else "") +
+                        "$righe battute in ${RapportoAsr.tempo(SystemClock.elapsedRealtime() - inizioTraduzione)} " +
                         "(${Settings.senseiModel(this)})"
                     ", con la traduzione in italiano"
                 } catch (e: Annullato) {
@@ -440,6 +448,7 @@ class TrascrizioneService : Service() {
                     " (traduzione non riuscita: ${e.message ?: "errore"}; si riprova dalla scheda dell'episodio)"
                 }
             }
+            if (superata && traduzione.isEmpty()) traduzione = " (la traduzione di prima non combaciava più ed è stata tolta)"
             misure.fine = ambiente()
             val rapporto = rapporto(ep.titolo, descrizioneAudio, misure, "Esito: ${cues.size} battute in ${RapportoAsr.tempo(misure.totaleMs)}", false)
             salvaRapporto(id, rapporto)

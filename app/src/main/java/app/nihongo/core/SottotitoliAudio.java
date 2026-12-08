@@ -140,6 +140,20 @@ public final class SottotitoliAudio {
     }
 
     /**
+     * Le stesse battute (testo e tempi), nello stesso ordine? Rigenerando i sottotitoli, la traduzione fatta da Claude
+     * sulle battute di prima vale ancora solo se sono rimaste identiche.
+     */
+    public static boolean stesse(List<Cue> a, List<Cue> b) {
+        if (a == null || b == null || a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            Cue x = a.get(i);
+            Cue y = b.get(i);
+            if (x.start != y.start || x.end != y.end || !x.text.equals(y.text)) return false;
+        }
+        return true;
+    }
+
+    /**
      * Le battute dei pezzi d'episodio trascritti uno alla volta, in fila: in ordine e senza che una battuta
      * alla fine di un pezzo copra la prima del pezzo dopo.
      */

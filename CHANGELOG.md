@@ -1,5 +1,11 @@
 # Versioni
 
+## 0.2 (08/12/2026 · rigenerare i sottotitoli senza perdere la traduzione)
+
+- Se rigeneri i sottotitoli dall'audio e le battute escono **identiche**, la traduzione di Claude fatta prima resta
+  (e la scheda lo dice). Se escono **diverse**, quella vecchia non combacerebbe più con i tempi: viene tolta e rifatta
+  da Claude. Una traduzione presa da un file resta sempre.
+
 ## 0.2 (08/12/2026 · tempi dei sottotitoli dall'audio)
 
 - Alla fine di «Genera i sottotitoli dall'audio» la scheda dice anche **quanto audio ha ascoltato e in quanto

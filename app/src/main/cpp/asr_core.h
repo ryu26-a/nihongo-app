@@ -36,9 +36,9 @@ struct Opzioni {
     int beam = 0;                // 0 = greedy, 2..8 = beam search
     float soglia_vad = 0.5f;
     int silenzio_vad_ms = 100;   // pausa minima che chiude un tratto di parlato per il VAD
-    float max_parlato_s = 15.0f; // il VAD spezza il parlato continuo piu' lungo di cosi'
-    int unisci_ms = 300;         // tratti separati da una pausa piu' corta di cosi' finiscono nello stesso gruppo...
-    float max_gruppo_s = 10.0f;  // ...purche' il gruppo non superi questa durata
+    float max_parlato_s = 12.0f; // il VAD spezza il parlato continuo piu' lungo di cosi'
+    int unisci_ms = 1500;        // tratti separati da una pausa piu' corta di cosi' finiscono nello stesso gruppo...
+    float max_gruppo_s = 12.0f;  // ...purche' il gruppo non superi questa durata
 };
 
 struct Esito {

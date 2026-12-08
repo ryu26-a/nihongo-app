@@ -60,13 +60,29 @@ class ParlatoTest {
         assertEquals("🎤 私は日本に行きます。", m)
         assertEquals("私は日本に行きます。", Parlato.trascrizione(m))
         assertNull(Parlato.trascrizione("私は日本に行きます。"))
+        // con le altre trascrizioni possibili: a Misaki vanno tutte, nella bolla solo la prima
+        val a = Parlato.messaggioVocale("日本に行きます", listOf("日本に行きます", "二本に行きます", " ", "日本に生きます", "いきます"))
+        assertEquals("🎤 日本に行きます\n[forse: 二本に行きます | 日本に生きます]", a)
+        assertEquals("日本に行きます", Parlato.trascrizione(a))
+    }
+
+    @Test
+    fun giriDAscoltoInFila() {
+        assertEquals(emptyList<String>(), Parlato.unisciGiri(emptyList()))
+        assertEquals(listOf("日本に行きます", "二本に行きます"), Parlato.unisciGiri(listOf(listOf("日本に行きます", " 二本に行きます", ""))))
+        assertEquals(
+            listOf("来週 日本に行きます", "来週 二本に行きます"),
+            Parlato.unisciGiri(listOf(listOf("来週"), listOf(), listOf("日本に行きます", "二本に行きます"))),
+        )
     }
 
     @Test
     fun promptDiMisakiConLaVoce() {
-        assertTrue(Misaki.systemPrompt("Q", voce = true).contains("MODALITA' VOCE ATTIVA"))
+        assertTrue(Misaki.systemPrompt("Q", voce = true).contains("MODALITA' VOCE ATTIVA: COLLOQUIO"))
+        assertTrue(Misaki.systemPrompt("Q", voce = true).contains("non un dettato"))
         assertFalse(Misaki.systemPrompt("Q").contains("MODALITA' VOCE ATTIVA"))
         assertTrue(Misaki.systemPrompt("Q").contains("RISPOSTE A VOCE"))
+        assertTrue(Misaki.systemPrompt("Q").contains("Sii flessibile"))
     }
 
     @Test

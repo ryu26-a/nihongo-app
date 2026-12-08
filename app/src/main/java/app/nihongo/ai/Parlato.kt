@@ -62,12 +62,39 @@ object Parlato {
         .filter { JapaneseText.hasJapanese(it) }
         .joinToString("\n")
 
-    /** Il testo da mandare a Misaki per una risposta detta a voce. */
-    fun messaggioVocale(trascrizione: String): String = Misaki.VOICE_PREFIX + " " + trascrizione.trim()
+    /**
+     * Il testo da mandare a Misaki per una risposta detta a voce. [alternative]: altre trascrizioni possibili del
+     * riconoscimento vocale (al massimo due, su una riga a parte): Misaki sceglie quella che ha senso nel discorso.
+     */
+    fun messaggioVocale(trascrizione: String, alternative: List<String> = emptyList()): String {
+        val t = trascrizione.trim()
+        val alt = alternative.map { it.trim() }.filter { it.isNotBlank() && it != t }.distinct().take(2)
+        return Misaki.VOICE_PREFIX + " " + t + if (alt.isEmpty()) "" else "\n[forse: " + alt.joinToString(" | ") + "]"
+    }
 
-    /** La trascrizione, se il messaggio e' stato detto a voce; altrimenti null. */
+    /**
+     * Mette in fila i giri d'ascolto (il riconoscitore riparte a ogni pausa finche' il dito resta giu'): la prima
+     * trascrizione e' quella piu' probabile di ogni giro, unite con uno spazio; le alternative cambiano un giro alla
+     * volta con la sua seconda trascrizione (al massimo due).
+     */
+    fun unisciGiri(giri: List<List<String>>): List<String> {
+        val puliti = giri.map { g -> g.map { it.trim() }.filter { it.isNotEmpty() }.distinct() }.filter { it.isNotEmpty() }
+        if (puliti.isEmpty()) return emptyList()
+        if (puliti.size == 1) return puliti[0]
+        val principale = puliti.joinToString(" ") { it[0] }
+        val alternative = puliti.indices.filter { puliti[it].size > 1 }.take(2).map { k ->
+            puliti.mapIndexed { i, g -> if (i == k) g[1] else g[0] }.joinToString(" ")
+        }
+        return (listOf(principale) + alternative).distinct()
+    }
+
+    /** La trascrizione principale (senza la riga delle alternative), se il messaggio e' stato detto a voce. */
     fun trascrizione(messaggio: String): String? =
-        if (messaggio.startsWith(Misaki.VOICE_PREFIX)) messaggio.removePrefix(Misaki.VOICE_PREFIX).trim() else null
+        if (messaggio.startsWith(Misaki.VOICE_PREFIX)) {
+            messaggio.removePrefix(Misaki.VOICE_PREFIX).trim().lineSequence().first().trim()
+        } else {
+            null
+        }
 
     private val NOME_GOOGLE = Regex("^[a-z]{2,3}-[a-z]{2}-x-([a-z0-9]+)-(local|network)$", RegexOption.IGNORE_CASE)
 

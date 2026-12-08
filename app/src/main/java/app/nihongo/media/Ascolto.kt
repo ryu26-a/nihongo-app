@@ -6,60 +6,126 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import app.nihongo.ai.Parlato
 
 /**
  * Ascolto della risposta a voce di Giuseppe (tieni premuto e parla), in giapponese.
  * Usa il riconoscimento di Google (solo online sul Pixel con GrapheneOS, verificato nel Controllo voce):
  * se il predefinito del telefono fosse un altro servizio, Google si chiede per nome.
+ *
+ * Per sentire meglio chi sta imparando:
+ * - finche' il dito resta giu' si continua ad ascoltare: se Google chiude da solo a una pausa (lo fa, anche quando
+ *   gli si chiede di aspettare), si riparte subito e alla fine i pezzi si mettono in fila;
+ * - lasciato il dito, si ascolta ancora un attimo, per non tagliare l'ultima parola;
+ * - si chiedono piu' trascrizioni possibili e si suggeriscono al riconoscitore le frasi appena dette da Misaki
+ *   (Android 13+): una risposta che le riprende viene capita meglio anche con l'accento italiano.
  */
 class Ascoltatore(
     private val ctx: Context,
-    /** Il riconoscitore e' pronto: da qui in poi si puo' parlare. */
+    /** Il riconoscitore e' pronto: da qui in poi si puo' parlare (solo la prima volta). */
     private val onPronto: () -> Unit,
-    /** Trascrizione provvisoria mentre parla. */
+    /** Trascrizione provvisoria mentre parla (tutto quello capito finora). */
     private val onParziale: (String) -> Unit,
-    /** Fine dell'ascolto: il testo capito, oppure null e il motivo. */
-    private val onFine: (testo: String?, errore: String?) -> Unit,
+    /** Volume della voce, da 0 a 1, per far vedere che il microfono sente. */
+    private val onLivello: (Float) -> Unit,
+    /**
+     * Fine dell'ascolto: le trascrizioni possibili, dalla piu' probabile (vuota se non ha capito) e, se non ha capito,
+     * il motivo.
+     */
+    private val onFine: (trascrizioni: List<String>, errore: String?) -> Unit,
 ) {
     private var rec: SpeechRecognizer? = null
+    private val mano = Handler(Looper.getMainLooper())
+    /** Il dito e' ancora sul tasto. */
+    private var tenuto = false
+    /** Un ascolto e' in corso e non ha ancora dato il risultato (onFine si chiama una volta sola). */
+    private var inCorso = false
+    private var pronto = false
+    private var giri = 0
+    /** Le trascrizioni di ogni giro d'ascolto (si riparte a ogni pausa finche' il dito resta giu'). */
+    private val pezzi = mutableListOf<List<String>>()
+    private var suggerimenti = arrayListOf<String>()
+    private val fermaDopoCoda = Runnable { runCatching { rec?.stopListening() } }
 
     val attivo: Boolean get() = rec != null
 
-    fun inizia() {
+    /** Il dito si e' appoggiato. [frasiMisaki]: frasi giapponesi appena dette da Misaki, da suggerire al riconoscitore. */
+    fun inizia(frasiMisaki: List<String> = emptyList()) {
+        mano.removeCallbacks(fermaDopoCoda)
         chiudi()
+        pezzi.clear()
+        giri = 0
+        pronto = false
+        tenuto = true
+        inCorso = true
+        suggerimenti = ArrayList(frasiMisaki.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(12))
+        avvia()
+    }
+
+    private fun avvia() {
         val r = try {
             crea()
         } catch (e: Exception) {
-            onFine(null, "il riconoscimento vocale non si apre")
+            termina("il riconoscimento vocale non si apre")
             return
         }
         rec = r
+        giri++
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = onPronto()
+            override fun onReadyForSpeech(params: Bundle?) {
+                if (rec !== r || pronto) return
+                pronto = true
+                onPronto()
+            }
+
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+
+            override fun onRmsChanged(rmsdB: Float) {
+                if (rec !== r) return
+                // Google da' circa da -2 (silenzio) a 10 (voce forte)
+                onLivello(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+            }
+
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
+
             override fun onError(error: Int) {
                 if (rec !== r) return
                 chiudi()
-                onFine(null, VoceCheck.nomeErrore(error))
+                val nienteSentito = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                when {
+                    // il dito e' ancora giu': una pausa non e' la fine, si torna ad ascoltare
+                    tenuto && nienteSentito && giri < MAX_GIRI -> avvia()
+                    pezzi.isNotEmpty() -> consegna()
+                    else -> termina(VoceCheck.nomeErrore(error))
+                }
             }
 
             override fun onResults(results: Bundle?) {
                 if (rec !== r) return
-                val testo = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                val tutte = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    .filter { it.isNotBlank() }
                 chiudi()
-                onFine(testo, null)
+                if (tutte.isNotEmpty()) pezzi.add(tutte)
+                if (tenuto && giri < MAX_GIRI) {
+                    onParziale(Parlato.unisciGiri(pezzi).firstOrNull().orEmpty())
+                    avvia()
+                } else {
+                    consegna()
+                }
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
-                partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    ?.takeIf { it.isNotBlank() }?.let(onParziale)
+                if (rec !== r) return
+                val ora = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    ?.takeIf { it.isNotBlank() } ?: return
+                onParziale(Parlato.unisciGiri(pezzi + listOf(listOf(ora))).firstOrNull().orEmpty())
             }
 
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -68,17 +134,54 @@ class Ascoltatore(
             r.startListening(intent())
         } catch (e: Exception) {
             chiudi()
-            onFine(null, "non riesco ad ascoltare")
+            if (pezzi.isNotEmpty()) consegna() else termina("non riesco ad ascoltare")
         }
     }
 
-    /** Il dito si e' alzato: il riconoscitore chiude e manda quello che ha capito. */
+    /** Il dito si e' alzato: ancora un attimo d'ascolto (l'ultima parola), poi arriva quello che ha capito. */
     fun finisci() {
-        runCatching { rec?.stopListening() }
+        tenuto = false
+        if (!inCorso) return
+        if (rec == null) {
+            // fra un giro e l'altro: si consegna quello che c'e'
+            if (pezzi.isNotEmpty()) consegna() else termina(null)
+            return
+        }
+        mano.removeCallbacks(fermaDopoCoda)
+        mano.postDelayed(fermaDopoCoda, CODA_MS)
     }
 
     /** Ascolto buttato via, senza risultato. */
-    fun annulla() = chiudi()
+    fun annulla() {
+        tenuto = false
+        inCorso = false
+        mano.removeCallbacks(fermaDopoCoda)
+        pezzi.clear()
+        chiudi()
+    }
+
+    private fun consegna() {
+        mano.removeCallbacks(fermaDopoCoda)
+        chiudi()
+        if (!inCorso) return
+        inCorso = false
+        val testi = Parlato.unisciGiri(pezzi)
+        pezzi.clear()
+        tenuto = false
+        onLivello(0f)
+        if (testi.isEmpty()) onFine(emptyList(), null) else onFine(testi, null)
+    }
+
+    private fun termina(errore: String?) {
+        mano.removeCallbacks(fermaDopoCoda)
+        chiudi()
+        if (!inCorso) return
+        inCorso = false
+        pezzi.clear()
+        tenuto = false
+        onLivello(0f)
+        onFine(emptyList(), errore)
+    }
 
     private fun chiudi() {
         val r = rec
@@ -97,12 +200,22 @@ class Ascoltatore(
     }
 
     private fun intent(): Intent = VoceCheck.intentGiapponese().apply {
-        // Chi impara si ferma a pensare: si chiede di non chiudere l'ascolto alle prime pause (Google puo' ignorarlo).
+        // Chi impara si ferma a pensare: si chiede di non chiudere l'ascolto alle prime pause (Google puo' ignorarlo:
+        // per questo, finche' il dito e' giu', si riparte da soli).
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2000L)
+        if (Build.VERSION.SDK_INT >= 33 && suggerimenti.isNotEmpty()) {
+            putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, suggerimenti)
+        }
     }
 
     companion object {
+        /** Ripartenze massime in un solo ascolto (una ogni pausa lunga). */
+        private const val MAX_GIRI = 8
+        /** Dopo aver alzato il dito si ascolta ancora un attimo. */
+        private const val CODA_MS = 450L
+
         /** Il servizio di riconoscimento dentro l'app di Google (stesso pacchetto della voce di Misaki). */
         fun componenteGoogle(ctx: Context): ComponentName? = try {
             val intent = Intent(RecognitionService.SERVICE_INTERFACE).setPackage(VoceMisaki.GOOGLE)

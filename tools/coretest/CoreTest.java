@@ -321,18 +321,27 @@ public class CoreTest {
         eq(c.get(1).start, 7600 - 120L, "ASR gruppo: la seconda comincia con la sua voce");
         eq(c.get(2).start, 9600 - 120L, "ASR gruppo: la terza comincia con la sua voce");
         check(c.get(0).end <= 7600, "ASR gruppo: la prima finisce prima della seconda voce (" + c.get(0).end + ")");
-        // due tratti separati solo da una virgola
+        // due tratti separati solo da una virgola: si taglia se la pausa e' lunga, non se e' un respiro
         segs.clear();
         voci.clear();
-        segs.add(seg(1200, 3100, "おはよう、今日は早いね"));
+        segs.add(seg(1200, 3300, "おはよう、今日は早いね"));
         voci.add(voce(1200, 1900));
-        voci.add(voce(2300, 3100));
+        voci.add(voce(2500, 3300));
         c = SottotitoliAudio.costruisci(segs, voci, 0);
-        eq(c.size(), 2, "ASR gruppo: virgola nella pausa = taglio");
+        eq(c.size(), 2, "ASR gruppo: virgola con pausa lunga = taglio");
         eq(c.get(0).text, "おはよう、", "ASR gruppo: parte prima della virgola");
+        voci.clear();
+        voci.add(voce(1200, 1900));
+        voci.add(voce(2200, 3300));
+        c = SottotitoliAudio.costruisci(segs, voci, 0);
+        eq(c.size(), 1, "ASR gruppo: virgola con un respiro = stessa battuta");
+        voci.clear();
+        voci.add(voce(1200, 1900));
+        voci.add(voce(2500, 3100));
         // senza punteggiatura non si inventano tagli
         segs.clear();
         segs.add(seg(1200, 3100, "おはよう今日は早いね"));
+        // (le cifre pesano come le parole dette: 7時 dura come しちじ)
         c = SottotitoliAudio.costruisci(segs, voci, 0);
         eq(c.size(), 1, "ASR gruppo: senza punteggiatura una battuta sola");
         // una virgola lontana dalla pausa non taglia (resta la fine di frase giusta)

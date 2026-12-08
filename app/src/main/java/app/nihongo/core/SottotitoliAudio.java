@@ -189,8 +189,23 @@ public final class SottotitoliAudio {
     private static final String FORTI = "。！？!?…♪";
     private static final String DEBOLI = "、,";
     private static final String CHIUSURE = "」』）)】";
-    /** Una virgola diventa un taglio solo se tutte e due le parti hanno almeno tanti caratteri. */
+    /** Una virgola diventa un taglio solo se tutte e due le parti hanno almeno tanti caratteri... */
     private static final int MIN_DEBOLE = 5;
+    /** ...e solo se la pausa e' lunga: dopo una virgola chi parla di solito riprende subito (stessa battuta). */
+    private static final long PAUSA_DEBOLE = 500;
+
+    /**
+     * Quanto "dura" un carattere detto ad alta voce, piu' o meno: un kanji vale quasi due kana, una cifra si legge
+     * lunga (七時 e 7時 durano uguale), la punteggiatura non si sente. Serve a stimare in che punto del testo cade
+     * una pausa del parlato.
+     */
+    static double pesoParlato(char c) {
+        if (JapaneseText.isKanji(c)) return 1.8;
+        if (JapaneseText.isKana(c)) return c == 'ー' ? 0.6 : (c == 'ゃ' || c == 'ゅ' || c == 'ょ' || c == 'ャ' || c == 'ュ' || c == 'ョ') ? 0.3 : 1.0;
+        if (Character.isDigit(c)) return 2.0;
+        if (Character.isLetter(c)) return 0.7;
+        return 0.0;
+    }
 
     /**
      * Dove tagliare il testo di un gruppo perche' ogni pezzo stia sul suo tratto di parlato: per ogni pausa fra
@@ -202,6 +217,11 @@ public final class SottotitoliAudio {
         List<int[]> out = new ArrayList<int[]>();
         int n = testo.length(), k = voci.size();
         if (k < 2 || n < 2) return out;
+        // peso parlato cumulato fino a ogni posizione del testo
+        double[] cum = new double[n + 1];
+        for (int i = 0; i < n; i++) cum[i + 1] = cum[i] + pesoParlato(testo.charAt(i));
+        double totPeso = cum[n];
+        if (totPeso <= 0) return out;
         List<Integer> pos = new ArrayList<Integer>();
         List<Boolean> forte = new ArrayList<Boolean>();
         for (int i = 0; i < n; i++) {
@@ -232,20 +252,22 @@ public final class SottotitoliAudio {
         int ultimo = 0, libero = 0;
         for (int g = 0; g + 1 < k; g++) {
             prima += dur[g];
-            double atteso = (double) n * prima / tot;
-            double raggio = Math.max(2.0, 0.5 * n * Math.min(dur[g], dur[g + 1]) / tot);
+            long pausa = voci.get(g + 1).t0 - voci.get(g).t1;
+            double atteso = totPeso * prima / tot;                       // in peso parlato
+            double raggio = Math.max(2.0, 0.5 * totPeso * Math.min(dur[g], dur[g + 1]) / tot);
             int scelto = -1;
             double costo = Double.MAX_VALUE;
             for (int c = libero; c < pos.size(); c++) {
                 int p = pos.get(c);
                 if (p <= ultimo) continue;
-                double d = Math.abs(p - atteso);
+                double d = Math.abs(cum[p] - atteso);
                 if (d > raggio) {
-                    if (p > atteso) break;
+                    if (cum[p] > atteso) break;
                     continue;
                 }
-                if (!forte.get(c) && (p - ultimo < MIN_DEBOLE || n - p < MIN_DEBOLE)) continue;
-                double cc = d * (forte.get(c) ? 1.0 : 1.6);
+                boolean f = forte.get(c);
+                if (!f && (pausa < PAUSA_DEBOLE || p - ultimo < MIN_DEBOLE || n - p < MIN_DEBOLE)) continue;
+                double cc = d * (f ? 1.0 : 2.0);
                 if (cc < costo) {
                     costo = cc;
                     scelto = c;

@@ -1,6 +1,6 @@
 # Versioni
 
-## 0.2 (08/12/2026 · sottotitoli dall'audio)
+## 0.2 (08/12/2026 · sottotitoli dall'audio, colloquio a voce)
 
 - Per gli episodi senza sottotitoli giapponesi, nella scheda dell'episodio c'è **«Genera i sottotitoli dall'audio»**:
   l'app ascolta l'episodio con **Anime Whisper**, un riconoscimento vocale addestrato proprio sulle voci in stile anime,
@@ -12,8 +12,17 @@
   (lavora a pieno e si scalda). Se si interrompe, la volta dopo riprende dai pezzi già fatti.
 - I sottotitoli generati sono segnati «generati» e possono avere qualche parola sbagliata: Misaki lo sa e, quando ti
   interroga, corregge le battute che non tornano.
-- Scelta fatta con prove vere prima di costruire: battuta per battuta Anime Whisper ha sbagliato il 4,4% dei caratteri
-  sull'audio di prova, mentre ascoltando 30 secondi alla volta saltava frasi e scriveva caratteri strani (57%).
+- **Microfono con Misaki come un colloquio**: quando parli, Misaki risponde a quello che dici e porta avanti il
+  discorso con una domanda, invece di commentare la trascrizione; corregge riformulando la frase giusta dentro la
+  risposta, senza farti ripetere ogni volta. È **più flessibile sulla pronuncia**: se quello che il telefono ha
+  sentito assomiglia nel suono alla frase giusta, vale come detto bene.
+- **Il microfono capta meglio**: finché tieni premuto continua ad ascoltare anche se fai una pausa per pensare, dopo
+  che alzi il dito ascolta ancora un attimo (l'ultima parola non si perde), aspetta le parole che Misaki ha appena
+  usato e le passa più trascrizioni possibili. Una vibrazione corta ti dice quando puoi parlare e una barra mostra
+  quanto forte arriva la voce.
+- Scelta fatta con prove vere prima di costruire: ascoltando 30 secondi alla volta Anime Whisper saltava frasi e
+  scriveva caratteri strani (57% di caratteri sbagliati sull'audio di prova); a gruppi di poche battute, separate
+  poi nelle pause del parlato, ne ha sbagliati il 2,5%, con i tempi delle battute giusti a due decimi di secondo.
 
 ## 0.2 (07/12/2026 · Misaki ti interroga sugli episodi)
 

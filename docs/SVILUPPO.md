@@ -118,7 +118,21 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
 - Messaggio vocale = testo con prefisso `Misaki.VOICE_PREFIX` ("🎤"): resta nella conversazione cosi' Misaki sa che
   e' trascritto; la bolla mostra "detto a voce" e il testo senza prefisso (`Parlato.trascrizione`).
 - Prompt: sezione RISPOSTE A VOCE sempre presente; con la modalita' voce `systemPrompt(..., voce = true)` aggiunge
-  MODALITA' VOCE ATTIVA (esercizi da dire, una richiesta chiara, far ripetere la frase giusta).
+  MODALITA' VOCE ATTIVA.
+- 08/12/2026, richiesta di Giuseppe dopo la prova sul telefono: "quando uso il microfono deve essere una specie di
+  colloquio con Misaki, non la trascrizione di quello che dico"; "rendere piu' flessibile la pronuncia"; "recepire
+  meglio con il microfono". Quindi:
+  - MODALITA' VOCE ATTIVA diventa **COLLOQUIO**: Misaki risponde al contenuto, porta avanti il discorso con una
+    domanda, frasi brevi, non ripete ne' commenta la trascrizione, corregge riformulando dentro la risposta (niente
+    "ripeti" salvo la terza volta). RISPOSTE A VOCE: flessibile sulla pronuncia (suoni simili = detto bene), sceglie
+    fra le trascrizioni alternative.
+  - `Ascoltatore`: finche' il dito e' giu' riparte da solo quando Google chiude a una pausa (fino a 8 giri) e alla
+    fine mette in fila i pezzi (`Parlato.unisciGiri`, testato); dopo il dito alzato ascolta ancora 450 ms (ultima
+    parola); suggerisce al riconoscitore le frasi dell'ultimo messaggio di Misaki (`EXTRA_BIASING_STRINGS`,
+    Android 13+); passa le 3 trascrizioni possibili, che vanno a Misaki su una riga `[forse: … | …]`
+    (`Parlato.messaggioVocale`; nella bolla resta solo la prima).
+  - `SenseiScreen`: vibrazione corta quando il microfono e' pronto, barra del volume della voce, "Misaki ti
+    ascolta…" al posto della trascrizione grande; la bolla di quello che si e' detto e' piu' piccola.
 
 ## Sezione Kanji (06/12/2026)
 
@@ -181,6 +195,13 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   < `UNISCI_MS`, gruppo <= `MAX_GRUPPO_S`) → ogni gruppo da solo a whisper, `no_timestamps`, `single_segment`,
   niente prompt e niente contesto (la scheda del modello avverte che con un prompt inventa). Ogni gruppo costa una
   passata intera dell'encoder (come 30 s di audio, anche se dura 2 s): raggruppare di piu' = piu' veloce.
+  Giro 2 (q8_0, audio di prova): unisci 300 ms/gruppi 10 s → CER 4,4%, 55 passate; 800/10 → 3,7%, 30;
+  1500/10 → 2,7%, 14; 1500/15 → 2,5%, 10. Piu' contesto = meno errori, ma i tempi si allargavano (~2 s) perche' un
+  gruppo copriva piu' battute. Giro 3: `SottotitoliAudio.allinea` taglia il testo del gruppo alla punteggiatura
+  piu' vicina a ogni pausa fra i tratti di parlato (stima a proporzione del "peso parlato" dei caratteri: kanji 1,8,
+  kana 1, cifre 2; virgola solo se la pausa e' >= 500 ms): 1500/12 → **CER 2,5%, 12 passate, scarti -100/+424 ms**,
+  come battuta per battuta. Scelti per l'app: `UNISCI_MS` 1500, `MAX_GRUPPO_S` 12, `MAX_PARLATO_S` 12.
+  Il VAD a soglia 0,5 perde a volte un "うん" corto: accettato (sulla musica non inventa nulla).
 - Libreria nativa: whisper.cpp v1.9.6 (commit fissato in `build.yml`, scaricato in `third_party/`), statico, solo
   CPU, `-march=armv8.6-a+dotprod+i8mm+fp16` (il Tensor G5 e' Armv9.2), **OpenMP acceso e incorporato**
   (`-static-openmp`: senza OpenMP ggml crea e distrugge i thread a ogni calcolo e il VAD, un calcolo ogni 32 ms di
@@ -193,7 +214,8 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   Rileggendo il file i generati restano. Misaki riceve "(sottotitoli generati dall'audio)" e corregge le battute
   che non tornano.
 - Da verificare sul Pixel: la velocita' (sul runner di GitHub, un core x86, ~24 s a passata; sul Tensor G5 con i8mm
-  la stima e' 4-6 s a passata), il calore, i codec audio dei file veri (AC3/DTS potrebbero non avere un decoder).
+  la stima e' 4-6 s a passata: con ~5 passate al minuto di dialogo, 10-15 minuti per un episodio), il calore, i codec
+  audio dei file veri (AC3/DTS potrebbero non avere un decoder).
 
 ## Prossimi passi
 

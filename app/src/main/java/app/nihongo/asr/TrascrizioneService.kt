@@ -76,14 +76,16 @@ class TrascrizioneService : Service() {
         private const val ANNULLA = "app.nihongo.asr.ANNULLA"
         private const val EXTRA_ID = "episodio"
 
-        // Parametri scelti con il banco di prova (tools/asr, workflow "Prova trascrizione"): VAD di Silero,
-        // tratti di parlato vicini raggruppati, ogni gruppo ascoltato da solo dal modello.
+        // Parametri scelti con il banco di prova (tools/asr, workflow "Prova trascrizione", 08/12/2026): VAD di
+        // Silero, tratti di parlato separati da meno di 1,5 s raggruppati fino a 12 s, ogni gruppo ascoltato da solo.
+        // Sull'audio di prova: CER 2,5% con 12 passate dell'encoder (una battuta alla volta: 4,4% con 55 passate),
+        // battute tagliate nelle pause con scarti di ~0,2 s all'inizio.
         private const val BEAM = 0
         private const val SOGLIA_VAD = 0.5f
         private const val SILENZIO_MS = 100
-        private const val MAX_PARLATO_S = 15f
-        private const val UNISCI_MS = 300
-        private const val MAX_GRUPPO_S = 10f
+        private const val MAX_PARLATO_S = 12f
+        private const val UNISCI_MS = 1500
+        private const val MAX_GRUPPO_S = 12f
         /** Pezzi di circa 4 minuti (in finestre da 100 ms), tagliati nel punto piu' quieto entro 30 s. */
         private const val PEZZO = 2400
         private const val CERCA = 300

@@ -59,7 +59,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -219,18 +221,21 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
     var registrando by remember { mutableStateOf(false) }
     var prontoAscolto by remember { mutableStateOf(false) }
     var parziale by remember { mutableStateOf("") }
+    var livello by remember { mutableStateOf(0f) }
     var avvisoVoce by remember { mutableStateOf<String?>(null) }
+    val vibra = LocalHapticFeedback.current
     val ascoltatore = remember {
         Ascoltatore(
             ctx = ctx,
             onPronto = { prontoAscolto = true },
             onParziale = { parziale = it },
-            onFine = { testo, errore ->
+            onLivello = { livello = it },
+            onFine = { trascrizioni, errore ->
                 registrando = false
                 prontoAscolto = false
                 parziale = ""
-                if (!testo.isNullOrBlank()) {
-                    vm.send(Parlato.messaggioVocale(testo))
+                if (trascrizioni.isNotEmpty()) {
+                    vm.send(Parlato.messaggioVocale(trascrizioni.first(), trascrizioni.drop(1)))
                 } else {
                     avvisoVoce = if (errore != null) "Non ho capito ($errore): tieni premuto e riprova."
                     else "Non ho sentito niente: tieni premuto e riprova."
@@ -246,9 +251,17 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
         VoceMisaki.ferma() // il microfono non deve sentire Misaki
         avvisoVoce = null
         parziale = ""
+        livello = 0f
         prontoAscolto = false
         registrando = true
-        ascoltatore.inizia()
+        // le frasi giapponesi dell'ultimo messaggio di Misaki: chi risponde le riprende, il riconoscitore le aspetta
+        val ultimaMisaki = vm.msgs.lastOrNull { it.role == "assistant" }?.text.orEmpty()
+        ascoltatore.inizia(Parlato.testoParlato(ultimaMisaki).lines())
+    }
+
+    // Quando il microfono e' pronto, una vibrazione corta: si puo' parlare.
+    LaunchedEffect(prontoAscolto) {
+        if (prontoAscolto && registrando) vibra.performHapticFeedback(HapticFeedbackType.LongPress)
     }
 
     fun annullaRegistrazione(avviso: String) {
@@ -374,20 +387,40 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
         }
 
         // Scrittura oppure risposta a voce
-        if (registrando || avvisoVoce != null) {
+        if (registrando) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Pal.Nav)
+                    .padding(start = 18.dp, end = 18.dp, top = 10.dp),
+            ) {
+                Text(
+                    if (prontoAscolto) "Misaki ti ascolta: parla pure, anche con calma" else "Un attimo…",
+                    color = Pal.Text, fontSize = 14.sp,
+                )
+                // quanto forte arriva la voce: se la barra resta bassa, avvicina il telefono
+                Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).background(Pal.Surface2, RoundedCornerShape(2.dp))) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(if (prontoAscolto) livello.coerceIn(0.03f, 1f) else 0f)
+                            .height(4.dp)
+                            .background(Pal.Accent, RoundedCornerShape(2.dp))
+                    )
+                }
+                if (parziale.isNotEmpty()) {
+                    Text(parziale, color = Pal.Muted, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        } else if (avvisoVoce != null) {
             Text(
-                when {
-                    registrando && !prontoAscolto -> "Un attimo…"
-                    registrando -> "Ti ascolto…  $parziale"
-                    else -> avvisoVoce.orEmpty()
-                },
-                color = if (registrando) Pal.Text else Pal.Yellow,
-                fontSize = if (registrando && parziale.isNotEmpty()) 18.sp else 14.sp,
-                lineHeight = 24.sp,
+                avvisoVoce.orEmpty(),
+                color = Pal.Yellow,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Pal.Nav)
-                    .clickable(enabled = !registrando) { avvisoVoce = null }
+                    .clickable { avvisoVoce = null }
                     .padding(start = 18.dp, end = 18.dp, top = 10.dp),
             )
         }
@@ -625,7 +658,11 @@ private fun UserBubble(text: String) {
                 }
             }
             SelectionContainer {
-                Text(trascrizione ?: text, color = Pal.Text, fontSize = 17.sp, lineHeight = 24.sp)
+                if (trascrizione != null) {
+                    Text(trascrizione, color = Pal.TextSoft, fontSize = 15.sp, lineHeight = 21.sp)
+                } else {
+                    Text(text, color = Pal.Text, fontSize = 17.sp, lineHeight = 24.sp)
+                }
             }
         }
     }

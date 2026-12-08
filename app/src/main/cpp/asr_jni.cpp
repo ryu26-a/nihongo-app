@@ -87,8 +87,8 @@ JNIEXPORT jbyteArray JNICALL Java_app_nihongo_asr_WhisperNativo_info(JNIEnv * en
 // pcm: ByteBuffer diretto con n float (ordine nativo), mono, 16 kHz.
 JNIEXPORT jbyteArray JNICALL Java_app_nihongo_asr_WhisperNativo_trascrivi(
         JNIEnv * env, jclass, jlong h, jobject pcm, jint n,
-        jint threads, jint strategia, jboolean tempi, jint audio_ctx, jint beam,
-        jfloat soglia_vad, jint silenzio_ms, jint unisci_ms, jfloat max_battuta_s) {
+        jint threads, jint beam, jfloat soglia_vad, jint silenzio_ms, jfloat max_parlato_s,
+        jint unisci_ms, jfloat max_gruppo_s) {
     Maniglia * m = maniglia(h);
     if (!m) return nullptr;
     m->stop = false;
@@ -102,14 +102,12 @@ JNIEXPORT jbyteArray JNICALL Java_app_nihongo_asr_WhisperNativo_trascrivi(
     }
     nasr::Opzioni o;
     o.threads = threads;
-    o.strategia = strategia;
-    o.tempi = tempi == JNI_TRUE;
-    o.audio_ctx = audio_ctx;
     o.beam = beam;
     o.soglia_vad = soglia_vad;
     o.silenzio_vad_ms = silenzio_ms;
+    o.max_parlato_s = max_parlato_s;
     o.unisci_ms = unisci_ms;
-    o.max_battuta_s = max_battuta_s;
+    o.max_gruppo_s = max_gruppo_s;
     nasr::Esito e;
     const bool ok = m->t.trascrivi(dati, n, o,
         [m](float f) { m->millesimi = static_cast<int>(f * 1000); },

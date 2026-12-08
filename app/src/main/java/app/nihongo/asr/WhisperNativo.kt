@@ -43,10 +43,14 @@ object WhisperNativo {
     @JvmStatic external fun registro(): ByteArray
     @JvmStatic external fun info(h: Long): ByteArray
 
-    /** pcm: ByteBuffer diretto con n float in ordine nativo (mono, 16 kHz). null = errore o annullato (vedi errore()). */
+    /**
+     * pcm: ByteBuffer diretto con n float in ordine nativo (mono, 16 kHz). Il VAD trova il parlato, i tratti
+     * separati da meno di [unisciMs] si raggruppano (fino a [maxGruppoS] secondi) e ogni gruppo si trascrive da
+     * solo. null = errore o annullato (vedi errore()).
+     */
     @JvmStatic external fun trascrivi(
-        h: Long, pcm: ByteBuffer, n: Int, threads: Int, strategia: Int, tempi: Boolean,
-        audioCtx: Int, beam: Int, sogliaVad: Float, silenzioMs: Int, unisciMs: Int, maxBattutaS: Float,
+        h: Long, pcm: ByteBuffer, n: Int, threads: Int, beam: Int, sogliaVad: Float, silenzioMs: Int,
+        maxParlatoS: Float, unisciMs: Int, maxGruppoS: Float,
     ): ByteArray?
 
     /** Avanzamento del lavoro in corso, da 0 a 1000. */

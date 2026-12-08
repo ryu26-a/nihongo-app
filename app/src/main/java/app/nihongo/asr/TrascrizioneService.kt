@@ -76,15 +76,14 @@ class TrascrizioneService : Service() {
         private const val ANNULLA = "app.nihongo.asr.ANNULLA"
         private const val EXTRA_ID = "episodio"
 
-        // Parametri scelti con il banco di prova (tools/asr, workflow "Prova trascrizione").
-        private const val STRATEGIA = 0
-        private const val TEMPI = true
-        private const val AUDIO_CTX = 0
+        // Parametri scelti con il banco di prova (tools/asr, workflow "Prova trascrizione"): VAD di Silero,
+        // tratti di parlato vicini raggruppati, ogni gruppo ascoltato da solo dal modello.
         private const val BEAM = 0
         private const val SOGLIA_VAD = 0.5f
         private const val SILENZIO_MS = 100
-        private const val UNISCI_MS = 0
-        private const val MAX_BATTUTA_S = 20f
+        private const val MAX_PARLATO_S = 15f
+        private const val UNISCI_MS = 300
+        private const val MAX_GRUPPO_S = 10f
         /** Pezzi di circa 4 minuti (in finestre da 100 ms), tagliati nel punto piu' quieto entro 30 s. */
         private const val PEZZO = 2400
         private const val CERCA = 300
@@ -308,7 +307,7 @@ class TrascrizioneService : Service() {
                 }
                 val risposta = try {
                     WhisperNativo.trascrivi(
-                        h, buf, n, threads(), STRATEGIA, TEMPI, AUDIO_CTX, BEAM, SOGLIA_VAD, SILENZIO_MS, UNISCI_MS, MAX_BATTUTA_S,
+                        h, buf, n, threads(), BEAM, SOGLIA_VAD, SILENZIO_MS, MAX_PARLATO_S, UNISCI_MS, MAX_GRUPPO_S,
                     )
                 } finally {
                     guardia.cancel()

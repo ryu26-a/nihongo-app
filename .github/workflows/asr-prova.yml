@@ -91,9 +91,8 @@ jobs:
                   print(f"  {f['path']:45} {f.get('size', 0):>12}  {lfs.get('oid', '')}")
           EOF
           get() { curl -fsSL --retry 3 -o "m/$1" "$2" && ls -la "m/$1" || echo "manca: $2"; }
-          get anime-q8_0.bin https://huggingface.co/Aratako/anime-whisper-ggml/resolve/main/ggml-anime-whisper-q8_0.bin
-          get anime-q5_0.bin https://huggingface.co/Aratako/anime-whisper-ggml/resolve/main/ggml-anime-whisper-q5_0.bin
-          get kotoba-q5_0.bin https://huggingface.co/kotoba-tech/kotoba-whisper-v2.0-ggml/resolve/main/ggml-kotoba-whisper-v2.0-q5_0.bin
+          # revisione fissa: e' la stessa che scarica l'app
+          get anime-q8_0.bin https://huggingface.co/Aratako/anime-whisper-ggml/resolve/35b467f144c62a3ab2d84bfbb517d6af5135444a/ggml-anime-whisper-q8_0.bin
           cp whisper.cpp/models/for-tests-silero-v6.2.0-ggml.bin m/vad.bin
           sha256sum m/*.bin
 
@@ -110,16 +109,13 @@ jobs:
             java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp build/coretest:build/asr-java Valuta "$verita" out/$nome.tsv $nome
             echo
           }
-          prova anime8-s0      prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --strategia 0 --tempi 1
-          prova anime8-s1ctx   prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --strategia 1 --ctx -1 --unisci 300
-          prova kotoba5-s0     prova/prova.wav prova/verita.tsv m/kotoba-q5_0.bin --strategia 0 --tempi 1
-          prova anime5-s0      prova/prova.wav prova/verita.tsv m/anime-q5_0.bin --strategia 0 --tempi 1
-          prova anime8-s0nots  prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --strategia 0 --tempi 0
-          prova vero-anime8-s0    prova/vero.wav - m/anime-q8_0.bin --strategia 0 --tempi 1
-          prova vero-anime8-s1ctx prova/vero.wav - m/anime-q8_0.bin --strategia 1 --ctx -1 --unisci 300
-          prova vero-kotoba5-s0   prova/vero.wav - m/kotoba-q5_0.bin --strategia 0 --tempi 1
-          prova anime8-s1      prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --strategia 1 --ctx 0 --unisci 300
-          prova kotoba5-s1ctx  prova/prova.wav prova/verita.tsv m/kotoba-q5_0.bin --strategia 1 --ctx -1 --unisci 300
+          # Battuta per battuta (unisci 300 ms, gruppi fino a 20 s) aveva dato CER 4,4% con 55 passate.
+          # Qui: quanto si puo' raggruppare (meno passate = piu' veloce) senza perdere precisione.
+          prova unisci800-g10   prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --unisci 800  --gruppo 10
+          prova unisci1500-g10  prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --unisci 1500 --gruppo 10
+          prova unisci1500-g15  prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --unisci 1500 --gruppo 15
+          prova vero-unisci800  prova/vero.wav - m/anime-q8_0.bin --unisci 800 --gruppo 10
+          prova unisci300-g10   prova/prova.wav prova/verita.tsv m/anime-q8_0.bin --unisci 300  --gruppo 10
           exit 0
 
       - name: Conserva i risultati

@@ -16,18 +16,10 @@ import java.util.List;
 public class Valuta {
     public static void main(String[] args) throws Exception {
         String nome = args.length > 2 ? args[2] : args[1];
-        List<SottotitoliAudio.Segmento> segs = new ArrayList<SottotitoliAudio.Segmento>();
-        List<SottotitoliAudio.Voce> voci = new ArrayList<SottotitoliAudio.Voce>();
-        String misure = "";
-        for (String r : Files.readAllLines(new File(args[1]).toPath(), StandardCharsets.UTF_8)) {
-            if (r.startsWith("#")) misure = r.substring(1).trim();
-            String[] c = r.split("\t", -1);
-            if (c[0].equals("S") && c.length >= 5) {
-                segs.add(new SottotitoliAudio.Segmento(Long.parseLong(c[1]), Long.parseLong(c[2]), Float.parseFloat(c[3]), c[4]));
-            } else if (c[0].equals("V") && c.length >= 3) {
-                voci.add(new SottotitoliAudio.Voce(Long.parseLong(c[1]), Long.parseLong(c[2])));
-            }
-        }
+        SottotitoliAudio.Risultato ris = SottotitoliAudio.leggi(new String(Files.readAllBytes(new File(args[1]).toPath()), StandardCharsets.UTF_8));
+        List<SottotitoliAudio.Segmento> segs = ris.segmenti;
+        List<SottotitoliAudio.Voce> voci = ris.voci;
+        String misure = ris.misure;
         List<Cue> cues = SottotitoliAudio.costruisci(segs, voci, 0);
         System.out.println("=== " + nome + " ===");
         System.out.println("misure: " + misure);
@@ -52,23 +44,23 @@ public class Valuta {
         List<Long> dInizio = new ArrayList<Long>(), dFine = new ArrayList<Long>();
         StringBuilder righe = new StringBuilder();
         for (Cue v : ver) {
-            Cue migliore = null;
-            long best = 0;
+            // le battute fatte che toccano quella vera: insieme devono coprirne almeno meta'
+            long primo = Long.MAX_VALUE, ultimo = Long.MIN_VALUE, coperto = 0;
             StringBuilder testi = new StringBuilder();
             for (Cue c : cues) {
                 long o = Math.min(c.end, v.end) - Math.max(c.start, v.start);
-                if (o > 0) testi.append(testi.length() > 0 ? " | " : "").append(c.text);
-                if (o > best) {
-                    best = o;
-                    migliore = c;
-                }
+                if (o <= 0) continue;
+                testi.append(testi.length() > 0 ? " | " : "").append(c.text);
+                coperto += o;
+                primo = Math.min(primo, c.start);
+                ultimo = Math.max(ultimo, c.end);
             }
-            if (migliore != null && best >= (v.end - v.start) / 2) coperte++;
-            if (migliore != null) {
-                dInizio.add(migliore.start - v.start);
-                dFine.add(migliore.end - v.end);
+            if (coperto >= (v.end - v.start) / 2) coperte++;
+            if (primo != Long.MAX_VALUE) {
+                dInizio.add(primo - v.start);
+                dFine.add(ultimo - v.end);
             }
-            righe.append(String.format("  %s  %s%n             %s%n", ms(v.start), v.text, testi.length() > 0 ? testi : "(niente)"));
+            righe.append(String.format("  · %s  %s%n             %s%n", ms(v.start), v.text, testi.length() > 0 ? testi : "(niente)"));
         }
         int inventate = 0;
         StringBuilder extra = new StringBuilder();

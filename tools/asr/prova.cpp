@@ -1,6 +1,6 @@
 // Banco di prova della trascrizione: lo stesso asr_core.cpp dell'app, su un WAV a 16 kHz.
-// Uso: prova --modello m.bin --vad vad.bin --audio a.wav --out r.tsv [--strategia 0|1] [--tempi 0|1]
-//            [--ctx 0|-1|N] [--beam N] [--threads N] [--soglia 0.5] [--silenzio 100] [--unisci 0]
+// Uso: prova --modello m.bin --vad vad.bin --audio a.wav --out r.tsv [--threads N] [--beam N]
+//            [--soglia 0.5] [--silenzio 100] [--parlato 15] [--unisci 300] [--gruppo 10]
 // Scrive in r.tsv: righe "S<TAB>t0<TAB>t1<TAB>p<TAB>testo" (segmenti), "V<TAB>t0<TAB>t1" (parlato del VAD)
 // e "#" con le misure (tempi, passate dell'encoder).
 #include "asr_core.h"
@@ -62,14 +62,13 @@ int main(int argc, char ** argv) {
         else if (k == "--vad") vad = v;
         else if (k == "--audio") audio = v;
         else if (k == "--out") out = v;
-        else if (k == "--strategia") o.strategia = std::atoi(v.c_str());
-        else if (k == "--tempi") o.tempi = std::atoi(v.c_str()) != 0;
-        else if (k == "--ctx") o.audio_ctx = std::atoi(v.c_str());
         else if (k == "--beam") o.beam = std::atoi(v.c_str());
         else if (k == "--threads") o.threads = std::atoi(v.c_str());
         else if (k == "--soglia") o.soglia_vad = static_cast<float>(std::atof(v.c_str()));
         else if (k == "--silenzio") o.silenzio_vad_ms = std::atoi(v.c_str());
         else if (k == "--unisci") o.unisci_ms = std::atoi(v.c_str());
+        else if (k == "--parlato") o.max_parlato_s = static_cast<float>(std::atof(v.c_str()));
+        else if (k == "--gruppo") o.max_gruppo_s = static_cast<float>(std::atof(v.c_str()));
         else {
             std::fprintf(stderr, "opzione sconosciuta: %s\n", k.c_str());
             return 2;
@@ -88,7 +87,7 @@ int main(int argc, char ** argv) {
         return 1;
     }
     const double ms_apri = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    std::fprintf(stderr, "modello: %s\n", t.info().c_str());
+    std::fprintf(stderr, "modello: %s (aperto in %.0f ms)\n", t.info().c_str(), ms_apri);
 
     int ultimo = -1;
     nasr::Esito e;
@@ -108,16 +107,8 @@ int main(int argc, char ** argv) {
     FILE * f = std::fopen(out.c_str(), "w");
     if (!f) return 1;
     const double durata = pcm.size() / 16000.0;
-    std::fprintf(f, "# audio_s=%.1f apri_ms=%.0f totale_ms=%.0f encoder_ms=%.0f decoder_ms=%.0f passate=%d segmenti=%zu voci=%zu\n",
-                 durata, ms_apri, e.ms_totale, e.ms_encoder, e.ms_decoder, e.passate, e.segmenti.size(), e.voci.size());
-    for (const auto & s : e.segmenti) {
-        std::string testo = s.testo;
-        for (char & c : testo) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
-        std::fprintf(f, "S\t%lld\t%lld\t%.3f\t%s\n", static_cast<long long>(s.t0), static_cast<long long>(s.t1), s.p, testo.c_str());
-    }
-    for (const auto & v : e.voci) {
-        std::fprintf(f, "V\t%lld\t%lld\n", static_cast<long long>(v.t0), static_cast<long long>(v.t1));
-    }
+    const std::string tsv = nasr::in_tsv(e, durata);
+    std::fwrite(tsv.data(), 1, tsv.size(), f);
     std::fclose(f);
     std::fprintf(stderr, "fatto: %.1f s di audio in %.1f s (encoder %.1f s, %d passate)\n",
                  durata, e.ms_totale / 1000, e.ms_encoder / 1000, e.passate);

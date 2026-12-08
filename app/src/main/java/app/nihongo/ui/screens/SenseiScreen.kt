@@ -289,7 +289,7 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
     LaunchedEffect(vm.nuovaRisposta) {
         val m = vm.nuovaRisposta ?: return@LaunchedEffect
         vm.nuovaRisposta = null
-        if (modoVoce && System.currentTimeMillis() - m.time < 60_000) {
+        if (modoVoce && !registrando && System.currentTimeMillis() - m.time < 60_000) {
             VoceMisaki.parla(ctx, "m" + m.text.hashCode(), Parlato.testoParlato(m.text))
         }
     }
@@ -568,6 +568,7 @@ fun SenseiScreen(onOpenSettings: () -> Unit, onOpenPercorso: () -> Unit) {
                 ) {
                     IconButton(
                         onClick = {
+                            VoceMisaki.ferma()
                             vm.send(input)
                             input = ""
                         },

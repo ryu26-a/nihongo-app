@@ -1,5 +1,10 @@
 package app.nihongo.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +28,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -95,13 +105,35 @@ fun ComingSoon(title: String, kanji: String, lines: List<String>) {
     }
 }
 
-/** Mentre Misaki parla: Pausa (poi Riprendi, dalla frase interrotta) e Ferma, come un piccolo lettore. */
+/**
+ * Mentre Misaki parla: Pausa (poi Riprendi, dalla frase interrotta) e Ferma, come un piccolo lettore. Compare e sparisce
+ * scorrendo, senza far saltare la schermata.
+ */
 @Composable
 fun ControlliVoce(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val parla = VoceMisaki.inCorso.value
     val pausa = VoceMisaki.inPausa.value
-    if (parla == null && pausa == null) return
+    val stato = when {
+        parla != null -> 1
+        pausa != null -> 2
+        else -> 0
+    }
+    // mentre la barra sparisce si continua a mostrare l'ultimo stato, non "In pausa" per sbaglio
+    var ultimo by remember { mutableIntStateOf(1) }
+    LaunchedEffect(stato) { if (stato != 0) ultimo = stato }
+    val vista = if (stato != 0) stato else ultimo
+    AnimatedVisibility(
+        visible = stato != 0,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+    ) {
+        BarraVoce(modifier, vista == 1) { if (vista == 1) VoceMisaki.pausa() else VoceMisaki.riprendi(ctx) }
+    }
+}
+
+@Composable
+private fun BarraVoce(modifier: Modifier, parla: Boolean, onPausaRiprendi: () -> Unit) {
     Row(
         modifier
             .fillMaxWidth()
@@ -111,29 +143,26 @@ fun ControlliVoce(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            if (parla != null) Icons.AutoMirrored.Filled.VolumeUp else Icons.Filled.Pause,
+            if (parla) Icons.AutoMirrored.Filled.VolumeUp else Icons.Filled.Pause,
             contentDescription = null,
             tint = Pal.Accent,
             modifier = Modifier.size(18.dp),
         )
         Text(
-            if (parla != null) "Misaki sta parlando" else "In pausa",
+            if (parla) "Misaki sta parlando" else "In pausa",
             color = Pal.TextSoft,
             fontSize = 13.sp,
             modifier = Modifier.padding(start = 8.dp).weight(1f),
         )
-        if (parla != null) {
-            TextButton(onClick = { VoceMisaki.pausa() }) {
-                Icon(Icons.Filled.Pause, contentDescription = null, tint = Pal.Text, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Pausa", color = Pal.Text, fontSize = 13.sp)
-            }
-        } else {
-            TextButton(onClick = { VoceMisaki.riprendi(ctx) }) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Pal.Accent, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Riprendi", color = Pal.Accent, fontSize = 13.sp)
-            }
+        TextButton(onClick = onPausaRiprendi) {
+            Icon(
+                if (parla) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = null,
+                tint = if (parla) Pal.Text else Pal.Accent,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(if (parla) "Pausa" else "Riprendi", color = if (parla) Pal.Text else Pal.Accent, fontSize = 13.sp)
         }
         TextButton(onClick = { VoceMisaki.ferma() }) {
             Icon(Icons.Filled.Stop, contentDescription = null, tint = Pal.Muted, modifier = Modifier.size(18.dp))

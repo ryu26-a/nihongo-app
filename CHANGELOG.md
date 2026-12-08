@@ -1,5 +1,15 @@
 # Versioni
 
+## 0.2 (08/12/2026 · lezioni più asciutte, microfono più fluido)
+
+- **Misaki in classe è più sintetica**: un passo per volta in poche righe, niente preamboli; si dilunga solo quando
+  tocchi «Approfondisci».
+- **Microfono più fluido**: dopo una pausa riprende ad ascoltare con lo stesso riconoscitore, subito, così tra un pezzo
+  e l'altro si perde meno voce. Se il riconoscitore si inceppa, ne apre uno nuovo da solo.
+- Misaki non parla più sopra il microfono: se stai già parlando, la sua risposta aspetta (la ascolti con «Ascolta»).
+  Quando scrivi o tocchi una domanda lampo, smette di leggere e risponde.
+- La barra Pausa/Ferma compare e sparisce scorrendo, senza far saltare la schermata.
+
 ## 0.2 (08/12/2026 · in classe un solo microfono)
 
 - In Classe c'è **un solo microfono**: ascolta nella lingua in cui Misaki si aspetta la risposta (giapponese se ti ha

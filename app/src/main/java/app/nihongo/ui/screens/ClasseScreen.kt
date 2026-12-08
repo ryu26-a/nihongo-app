@@ -618,9 +618,16 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
     LaunchedEffect(vm.nuovaRisposta) {
         val m = vm.nuovaRisposta ?: return@LaunchedEffect
         vm.nuovaRisposta = null
-        if (voce && System.currentTimeMillis() - m.time < 60_000) {
+        // mai sopra il microfono: se sta gia' ascoltando, la risposta resta da leggere col tasto Ascolta
+        if (voce && !registrando && System.currentTimeMillis() - m.time < 60_000) {
             VoceMisaki.parlaParti(ctx, "c" + m.text.hashCode(), Parlato.partiDaLeggere(m.text))
         }
+    }
+
+    /** Si scrive o si tocca una domanda lampo: Misaki smette di leggere e risponde. */
+    fun invia(testo: String) {
+        VoceMisaki.ferma()
+        vm.send(testo)
     }
 
     val faseTesto = when {
@@ -723,10 +730,7 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
                     ) { Text("Inizia la lezione", fontWeight = FontWeight.SemiBold) }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        (if (voce) "Misaki legge ad alta voce (si spegne con l'altoparlante in alto). " else "") +
-                            "Puoi interromperla quando vuoi, scrivendo o parlando: tocca il microfono, parla con calma e " +
-                            "tocca di nuovo per inviare (oppure tieni premuto e lascia). Ascolta nella lingua che Misaki " +
-                            "si aspetta (scritta sotto il microfono); mentre ascolta puoi passare all'altra.",
+                        "Interrompila quando vuoi: scrivi, oppure tocca il microfono, parla e toccalo di nuovo.",
                         color = Pal.Faint, fontSize = 12.sp, lineHeight = 17.sp,
                     )
                 }
@@ -870,10 +874,10 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
                 .padding(start = 12.dp, end = 12.dp, top = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Lampo("Non ho capito", pronta) { vm.send("Non ho capito, me lo spieghi in un altro modo?") }
-            Lampo("Un altro esempio", pronta) { vm.send("Mi fai un altro esempio?") }
-            Lampo("Approfondisci", pronta) { vm.send("Puoi approfondire questo punto? Voglio capirlo bene.") }
-            Lampo("Andiamo avanti", pronta) { vm.send("Ho capito, andiamo avanti.") }
+            Lampo("Non ho capito", pronta) { invia("Non ho capito, me lo spieghi in un altro modo?") }
+            Lampo("Un altro esempio", pronta) { invia("Mi fai un altro esempio?") }
+            Lampo("Approfondisci", pronta) { invia("Puoi approfondire questo punto? Voglio capirlo bene.") }
+            Lampo("Andiamo avanti", pronta) { invia("Ho capito, andiamo avanti.") }
         }
 
         // Microfono italiano, scrittura, microfono giapponese
@@ -905,7 +909,7 @@ fun LezioneScreen(id: String, onBack: () -> Unit, onApriImpostazioni: () -> Unit
                 trailingIcon = {
                     IconButton(
                         onClick = {
-                            vm.send(input)
+                            invia(input)
                             input = ""
                         },
                         enabled = input.isNotBlank() && aperta && !vm.busy && visibili.isNotEmpty(),
@@ -1193,6 +1197,6 @@ private fun Scrive() {
     ) {
         CircularProgressIndicator(Modifier.size(16.dp), color = Pal.Accent, strokeWidth = 2.dp)
         Spacer(Modifier.size(10.dp))
-        Text("Misaki sta preparando la lavagna…", color = Pal.Muted, fontSize = 13.sp)
+        Text("Misaki sta scrivendo…", color = Pal.Muted, fontSize = 13.sp)
     }
 }

@@ -84,6 +84,7 @@ class Ascoltatore(
         avvia()
     }
 
+    /** Apre un riconoscitore nuovo e comincia ad ascoltare. */
     private fun avvia() {
         val r = try {
             crea()
@@ -92,7 +93,6 @@ class Ascoltatore(
             return
         }
         rec = r
-        giri++
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 if (rec !== r || pronto) return
@@ -113,12 +113,17 @@ class Ascoltatore(
 
             override fun onError(error: Int) {
                 if (rec !== r) return
-                chiudi()
                 val nienteSentito = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                val occupato = error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT
                 if (nienteSentito) vuoti++
                 when {
-                    // il turno e' ancora aperto: una pausa non e' la fine, si torna ad ascoltare
-                    tenuto && nienteSentito && ancora() -> avvia()
+                    // il turno e' ancora aperto: una pausa non e' la fine, si torna subito ad ascoltare
+                    tenuto && nienteSentito && ancora() -> riascolta(r)
+                    // il riconoscitore si e' inceppato ripartendo: se ne apre uno nuovo
+                    tenuto && occupato && ancora() -> {
+                        chiudi()
+                        avvia()
+                    }
                     pezzi.isNotEmpty() -> consegna()
                     else -> termina(VoceCheck.nomeErrore(error))
                 }
@@ -128,7 +133,6 @@ class Ascoltatore(
                 if (rec !== r) return
                 val tutte = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                     .filter { it.isNotBlank() }
-                chiudi()
                 if (tutte.isNotEmpty()) {
                     pezzi.add(tutte)
                     vuoti = 0
@@ -137,7 +141,7 @@ class Ascoltatore(
                 }
                 if (tenuto && ancora()) {
                     onParziale(Parlato.unisciGiri(pezzi).firstOrNull().orEmpty())
-                    avvia()
+                    riascolta(r)
                 } else {
                     consegna()
                 }
@@ -152,12 +156,22 @@ class Ascoltatore(
 
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
+        ascolta(r)
+    }
+
+    private fun ascolta(r: SpeechRecognizer) {
+        giri++
         try {
             r.startListening(intent())
         } catch (e: Exception) {
             chiudi()
             if (pezzi.isNotEmpty()) consegna() else termina("non riesco ad ascoltare")
         }
+    }
+
+    /** Dopo una pausa si riparte con lo stesso riconoscitore, subito: tra un giro e l'altro si perde meno voce. */
+    private fun riascolta(r: SpeechRecognizer) {
+        mano.post { if (rec === r && inCorso) ascolta(r) }
     }
 
     /** Si puo' riaprire l'ascolto dopo una pausa? No dopo troppi giri, troppo silenzio o troppo tempo. */

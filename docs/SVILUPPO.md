@@ -293,6 +293,12 @@ Imposto nel prompt di sistema (`ai/Misaki.kt`), letto da `SenseiScreen` e da `Qu
   risposta ("risposta":"it|ja", `Professoressa.Registro.risposta`), `ClasseViewModel.linguaAttesa` la tiene (anche
   riaprendo la lezione, dall'ultimo REGISTRO) e il microfono ascolta in quella; mentre ascolta, "Voglio parlare in
   italiano/giapponese" riparte da capo nell'altra lingua (`cambiaLingua`, il turno resta aperto o tenuto).
+- Rifinitura (08/12/2026, Giuseppe: "rendi il tutto piu' fluido e pulito, sistema i problemini con il microfono" e
+  "vorrei che la prof sia un po' piu' sintetica"): nel prompt di classe "SII SINTETICA" (4-8 righe per passo, lavagna
+  2-5, risposte alle domande 3-6, fino a 10-12 solo con "Approfondisci"); `Ascoltatore` riusa lo stesso riconoscitore
+  tra un giro e l'altro (`riascolta`, subito sul thread principale) e ne apre uno nuovo solo se risponde occupato o
+  errore client; la lettura automatica non parte se il microfono sta gia' ascoltando; scrivere o toccare una domanda
+  lampo ferma la voce; la barra della voce entra ed esce animata (`AnimatedVisibility`).
 - Pausa (08/12/2026, Giuseppe: "anche il pulsante di pausa mentre mi parla"): `VoceMisaki` legge frase per frase
   (`Parlato.frasiDaLeggere`, una richiesta di sintesi per frase con id "lettura#generazione#indice"), segue la frase in
   corso con `onStart`; `pausa()` ferma e ricorda la frase, `riprendi()` riparte da quella; la generazione cambia a ogni
